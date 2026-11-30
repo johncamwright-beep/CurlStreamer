@@ -8,7 +8,7 @@ import {
 } from "./report-content";
 import { reportLogo } from "./report-logo";
 import { drawReportMatrix } from "./report-matrix-pdf";
-import { playerScorecard } from "./player-scorecard";
+import { reportScorecard } from "./player-scorecard";
 import { reportFontRegular, reportFontBold } from "./report-fonts";
 const clean = (s: string) =>
   s
@@ -33,29 +33,29 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
     width = 178,
     bottom = 274;
   let y = 49;
-  const compactPlayer = !!playerScorecard(report);
+  const compactReport = !!reportScorecard(report);
   function header() {
     pdf.setFillColor(navy);
-    const h = compactPlayer ? 22 : 37;
+    const h = compactReport ? 22 : 37;
     pdf.rect(0, 0, 210, h, "F");
     pdf.addImage(
       reportLogo,
       "PNG",
       16,
-      compactPlayer ? 4 : 9,
-      compactPlayer ? 50 : 67,
-      compactPlayer ? 12.5 : 16.75,
+      compactReport ? 4 : 9,
+      compactReport ? 50 : 67,
+      compactReport ? 12.5 : 16.75,
       undefined,
       "FAST",
     );
     pdf.setFont("ReportSans", "bold");
     pdf.setFontSize(10);
     pdf.setTextColor("#FFFFFF");
-    pdf.text("SHOT TRACKER", 194, compactPlayer ? 10 : 18, { align: "right" });
+    pdf.text("SHOT TRACKER", 194, compactReport ? 10 : 18, { align: "right" });
     pdf.setFont("ReportSans", "normal");
     pdf.setFontSize(8);
     pdf.setTextColor("#B7D9E2");
-    pdf.text("EVENT PERFORMANCE REPORT", 194, compactPlayer ? 16 : 24, {
+    pdf.text("EVENT PERFORMANCE REPORT", 194, compactReport ? 16 : 24, {
       align: "right",
     });
     pdf.setFillColor(cyan);
@@ -111,7 +111,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
     caption?: string,
     lastColumnLinks?: (string | null)[],
   ) {
-    const lineHeight = compactPlayer ? 3.4 : compact ? 3.6 : 4.1,
+    const lineHeight = compactReport ? 3.4 : compact ? 3.6 : 4.1,
       size = compact ? 8 : 8.5;
     function captionText() {
       if (caption) text(caption, 10, true);
@@ -125,7 +125,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
       const wrapped = values.map((v, i) => lines(v, size, widths[i] - 6, head));
       const height =
         Math.max(...wrapped.map((v) => v.length)) * lineHeight +
-        (compactPlayer ? 2.5 : compact ? 4 : 6);
+        (compactReport ? 2.5 : compact ? 4 : 6);
       if (y + height > bottom) {
         pdf.addPage();
         header();
@@ -153,7 +153,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
             (layout === "rates" && i > 0 && /^\d+(?:\.\d+)?%/.test(values[i])))
         ) {
           pdf.setFillColor("#CBD8DE");
-          const barY = y + height - (compactPlayer ? 0.8 : 2);
+          const barY = y + height - (compactReport ? 0.8 : 2);
           pdf.rect(x + 3, barY, widths[i] - 6, 0.7, "F");
           pdf.setFillColor("#087D90");
           pdf.rect(x + 3, barY, ((widths[i] - 6) * percent) / 100, 0.7, "F");
@@ -179,10 +179,10 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
   text(eventName, 12, false, muted);
   y += 3;
   const cards = reportSummaryCards(report);
-  const cardsPerRow = compactPlayer ? 4 : 2;
+  const cardsPerRow = compactReport ? 4 : 2;
   for (let offset = 0; offset < cards.length; offset += cardsPerRow) {
     const row = cards.slice(offset, offset + cardsPerRow);
-    const cardHeight = compactPlayer ? 21 : 39;
+    const cardHeight = compactReport ? 21 : 39;
     ensure(cardHeight + 4);
     const cw = (width - 5 * (cardsPerRow - 1)) / cardsPerRow;
     row.forEach((c, i) => {
@@ -190,24 +190,24 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
       pdf.setFillColor(pale);
       pdf.roundedRect(x, y, cw, cardHeight, 2, 2, "F");
       pdf.setFont("ReportSans", "normal");
-      pdf.setFontSize(compactPlayer ? 7.5 : 9);
+      pdf.setFontSize(compactReport ? 7.5 : 9);
       pdf.setTextColor(muted);
       pdf.text(pdf.splitTextToSize(c.label, cw - 8), x + 4, y + 7);
       pdf.setFont("ReportSans", "bold");
       pdf.setFontSize(18);
-      if (compactPlayer)
+      if (compactReport)
         pdf.setFontSize(
           Math.min(18, (18 * (cw - 8)) / pdf.getTextWidth(c.value)),
         );
       pdf.setTextColor(ink);
-      pdf.text(c.value, x + 4, y + (compactPlayer ? 16 : 21));
+      pdf.text(c.value, x + 4, y + (compactReport ? 16 : 21));
       pdf.setFont("ReportSans", "normal");
       pdf.setFontSize(8);
       if (c.basis)
         pdf.text(
           pdf.splitTextToSize(c.basis, cw - 8),
           x + 4,
-          y + (compactPlayer ? 23 : 29),
+          y + (compactReport ? 23 : 29),
         );
       if ("difficulty" in c && typeof c.difficulty === "number") {
         for (let step = 0; step < 24; step++) {
@@ -248,7 +248,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
         );
       }
     });
-    y += cardHeight + (compactPlayer ? 7 : 4);
+    y += cardHeight + (compactReport ? 7 : 4);
   }
   for (const block of reportContent(report)) {
     switch (block.kind) {
@@ -266,7 +266,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
         }
         heading(
           block.title,
-          block.keepWithChart ? 75 : compactPlayer ? 24 : 55,
+          block.keepWithChart ? 75 : compactReport ? 24 : 55,
         );
         break;
       case "text":

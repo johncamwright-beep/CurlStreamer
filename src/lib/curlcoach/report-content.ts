@@ -23,7 +23,9 @@ import { reportLegend } from "./report-legend";
 import { basisText, countPercent, evidenceBasis } from "./report-counts";
 import type { ShootingRow } from "./report-analysis";
 import {
-  playerScorecard,
+  isGroupReport,
+  playerMatrices,
+  reportScorecard,
   playerScorecardBlocks,
   playerScorecardCards,
 } from "./player-scorecard";
@@ -80,10 +82,14 @@ export function reportSummaryCards(report: SavedReport): {
   direction?: number;
   difficulty?: number;
 }[] {
-  const scorecard = playerScorecard(report);
+  const scorecard = reportScorecard(report);
   if (scorecard)
     return playerScorecardCards(scorecard.current, scorecard.prior);
   const stats = reportPercentages(report);
+  if (isGroupReport(report))
+    return stats
+      .filter((m) => m.id === "overall" || m.id === "adjusted")
+      .map(({ label, value }) => ({ label, value }));
   const current = report.eventPerformance?.points.find(
     (p) => p.id === report.eventPerformance?.currentEventId,
   );
@@ -192,10 +198,93 @@ function gameMissBlocks(report: SavedReport): ReportBlock[] {
   return blocks;
 }
 
+function playerComparisonTable(report: SavedReport): ReportBlock[] {
+  if (!report.playerComparison?.length) return [];
+  return [
+    { kind: "heading", title: "Player comparison", startPage: false },
+    {
+      kind: "table",
+      headers: ["Player", "Shooting", "Adjusted shooting", "Rated / graded"],
+      widths: [63, 37, 39, 39],
+      rows: report.playerComparison.map((p) => [
+        p.name,
+        percentage(p.shooting),
+        percentage(p.adjusted),
+        `${p.rated}/${p.graded}`,
+      ]),
+    },
+  ];
+}
+
+function groupScorecardBlocks(
+  report: SavedReport,
+  window: NonNullable<ReturnType<typeof reportScorecard>>,
+  misses: ReportBlock[],
+): ReportBlock[] {
+  const [event, season] = playerMatrices(
+    report.eventPerformance!,
+    window,
+    true,
+  );
+  const blocks: ReportBlock[] = [];
+  const seen = new Set<string>();
+  const notes: string[][] = [],
+    seasonNotes: string[][] = [];
+  for (const section of reportSections(report, true)) {
+    for (const finding of section.findings) {
+      if (seen.has(finding.text)) continue;
+      seen.add(finding.text);
+      if (
+        window.points.length > 1 &&
+        finding.evidence.length &&
+        finding.evidence.every((id) => id.startsWith("event-trend-"))
+      ) {
+        seasonNotes.push([section.title, finding.text]);
+      } else if (section.title === "Overall") {
+        blocks.push(
+          { kind: "heading", title: "Event review", startPage: false },
+          { kind: "text", value: finding.text, size: 10, muted: false },
+        );
+      } else {
+        notes.push([section.title, finding.text]);
+      }
+    }
+  }
+  if (notes.length)
+    blocks.push({
+      kind: "table",
+      headers: ["Focus", "Event notes"],
+      widths: [40, 138],
+      rows: notes,
+    });
+  if (report.key === "coach") blocks.push(...playerComparisonTable(report));
+  blocks.push(event, ...misses);
+  if (report.flags?.length) {
+    blocks.push({
+      kind: "heading",
+      title: "Team flagged shots",
+      startPage: false,
+    });
+    for (const flag of report.flags) blocks.push({ kind: "flag", flag });
+  }
+  if (window.points.length > 1) blocks.push(season);
+  if (seasonNotes.length)
+    blocks.push({
+      kind: "table",
+      headers: ["Focus", "Season notes"],
+      widths: [40, 138],
+      rows: seasonNotes,
+    });
+  return blocks;
+}
+
 export function reportContent(report: SavedReport) {
-  const scorecard = playerScorecard(report);
+  const scorecard = reportScorecard(report);
   const missBlocks = gameMissBlocks(report);
-  if (scorecard) return playerScorecardBlocks(report, scorecard, missBlocks);
+  if (scorecard)
+    return isGroupReport(report)
+      ? groupScorecardBlocks(report, scorecard, missBlocks)
+      : playerScorecardBlocks(report, scorecard, missBlocks);
   const blocks: ReportBlock[] = [];
   const stats = reportPercentages(report);
   const heading = (title: string, startPage = false, keepWithChart = false) => {
@@ -228,19 +317,7 @@ export function reportContent(report: SavedReport) {
     return blocks;
   }
   const sections = reportSections(report);
-  if (report.playerComparison?.length) {
-    heading("Player comparison");
-    table(
-      ["Player", "Shooting", "Adjusted shooting", "Rated / graded"],
-      report.playerComparison.map((p) => [
-        p.name,
-        percentage(p.shooting),
-        percentage(p.adjusted),
-        `${p.rated}/${p.graded}`,
-      ]),
-      [63, 37, 39, 39],
-    );
-  }
+  if (report.key === "coach") blocks.push(...playerComparisonTable(report));
   const difficultyBlock = (d: DifficultySummary) => {
     heading("Difficulty context - secondary metric");
     text(difficultyDescription(d));
@@ -288,7 +365,7 @@ export function reportContent(report: SavedReport) {
     }
   }
   const progression = report.eventPerformance;
-  if (progression?.points.length) {
+  if (!isGroupReport(report) && progression?.points.length) {
     heading("This event versus prior events");
     const points = progression.points;
     const current =
@@ -817,7 +894,7 @@ export function reportContent(report: SavedReport) {
     heading("Your flagged shots");
     text("No flagged shots for this player.");
   }
-  if (analysis || !report.highlights) {
+  if (!isGroupReport(report) && (analysis || !report.highlights)) {
     heading("Report legend");
     table(
       ["Code / measure", "Meaning"],
@@ -825,11 +902,31 @@ export function reportContent(report: SavedReport) {
       [44, 134],
     );
   }
-  heading("How to use this report");
-  text(
-    "These are observations from charted shots. Shot difficulty, ice and tactical intent can affect results. Review video and coaching observations before attributing a miss to a technical cause. Shooting percentages use the recorded scoring scale; they are not Curling Canada benchmarks.",
-    8,
-    true,
-  );
+  if (isGroupReport(report) && progression) {
+    // Older downloads can lack the per-period matrix statistics.
+    const current = progression.points.find(
+      (p) => p.id === progression.currentEventId,
+    );
+    if (current?.date) {
+      const prior = progression.points
+        .filter(
+          (p) => p.complete && p.date && p.date < current.date! && p.graded > 0,
+        )
+        .slice(-4);
+      if (prior.length) {
+        heading("Trends over time (by event)");
+        table(
+          ["Event", "Shooting", "Routine shooting", "Graded shots"],
+          [...prior, current].map((p) => [
+            p.name,
+            percentage(p.percent),
+            percentage(p.routinePercent),
+            String(p.graded),
+          ]),
+          [75, 34, 38, 31],
+        );
+      }
+    }
+  }
   return blocks;
 }

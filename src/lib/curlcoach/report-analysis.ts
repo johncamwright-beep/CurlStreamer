@@ -244,8 +244,8 @@ export function withReportAnalysis(
         packet.audience !== "players" || saved.playerId
           ? reportEventPerformance(
               event,
-              saved.playerId,
-              packet.audience === "players",
+              packet.audience === "players" ? saved.playerId : undefined,
+              true,
             )
           : undefined,
       analysis:

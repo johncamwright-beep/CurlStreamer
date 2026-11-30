@@ -1,9 +1,108 @@
 import { expect, it } from "vitest";
 import { gameShots, sampleEvent } from "./event";
 import { reportAnalysis, withReportAnalysis } from "./report-analysis";
-import { reportContent } from "./report-content";
+import { reportContent, reportSummaryCards } from "./report-content";
 import { difficultyIdentity } from "./difficulty";
 import type { ReportPacket } from "./reports";
+
+it.each(["team", "coach"] as const)(
+  "puts the complete %s event review before pooled season trends",
+  (audience) => {
+    const event = sampleEvent("shorty-example");
+    event.startDate = "2026-11-20";
+    event.games = event.games.slice(0, 2);
+    for (const game of event.games) game.status = "completed";
+    const prior = structuredClone(event);
+    prior.id = "prior";
+    prior.name = "Prior event";
+    prior.startDate = "2026-11-01";
+    prior.games = prior.games.slice(0, 1);
+    prior.games[0].scheduledStart = prior.startDate;
+    prior.games[0].state.events = prior.games[0].state.events.slice(0, 5);
+    event.performanceHistory = [prior];
+    const finding = (text: string) => ({ text, evidence: ["overall"] });
+    const [view] = withReportAnalysis(
+      {
+        audience,
+        eventName: event.name,
+        generatedAt: "now",
+        policy: "test",
+        reports: [
+          {
+            key: audience,
+            title: "Event report",
+            evidence: [],
+            limitations: [],
+            narrative: {
+              summary: finding("Event assessment."),
+              strengths: [finding("Good guards.")],
+              priorities: [
+                {
+                  text: "Guard weight improved across events.",
+                  evidence: ["event-trend-shooting"],
+                },
+              ],
+              practice: [finding("Practise draws.")],
+              review: [finding("Good guards.")],
+            },
+          },
+        ],
+      },
+      event,
+    ).reports;
+    const blocks = reportContent(view);
+    const matrices = blocks.filter((b) => b.kind === "matrix");
+    expect(matrices.map((m) => m.title)).toEqual([
+      "Event Stats",
+      "Trends over time (by event)",
+    ]);
+    expect(blocks.at(-2)).toBe(matrices[1]);
+    expect(blocks.at(-1)).toMatchObject({
+      headers: ["Focus", "Season notes"],
+      rows: [["Where to improve", "Guard weight improved across events."]],
+    });
+    expect(
+      blocks.some((b) => b.kind === "heading" && b.title === "Misses by game"),
+    ).toBe(true);
+    expect(
+      blocks.some(
+        (b) => b.kind === "heading" && b.title === "Player comparison",
+      ),
+    ).toBe(audience === "coach");
+    expect(JSON.stringify(blocks).match(/Good guards\./g)).toHaveLength(1);
+    expect(JSON.stringify(blocks)).toContain("Practise draws.");
+    expect(reportSummaryCards(view).map((c) => c.label)).toEqual([
+      "Shooting",
+      "Difficulty-adjusted shooting",
+      "Event difficulty",
+      "Routine shooting",
+    ]);
+    const overall = matrices[1].groups[0].rows.find(
+      (r) => r.label === "Overall",
+    )!;
+    expect(Number(overall.total.sample)).toBe(
+      overall.cells.reduce((sum, c) => sum + Number(c.sample), 0),
+    );
+    expect(Number(overall.cells.at(-1)?.sample)).toBe(
+      view.analysis!.overview[0].graded,
+    );
+    expect(matrices[1].columns.map((c) => c.name)).toEqual([
+      prior.name,
+      event.name,
+    ]);
+    expect(matrices[1].groups.length).toBeLessThan(matrices[0].groups.length);
+    const firstEvent = {
+      ...view,
+      eventPerformance: {
+        ...view.eventPerformance!,
+        points: view.eventPerformance!.points.filter((p) => p.id === event.id),
+      },
+    };
+    expect(
+      reportContent(firstEvent).filter((b) => b.kind === "matrix"),
+    ).toHaveLength(1);
+  },
+);
 
 it("renders checkpoint notes without loaded matrices and serves legacy tabs on the same packet", () => {
   const finding = {

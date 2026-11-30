@@ -6,6 +6,7 @@ import {
   reportTrendPoints,
 } from "@/lib/curlcoach/report-content";
 import { reportLogo } from "@/lib/curlcoach/report-logo";
+import { isGroupReport } from "@/lib/curlcoach/player-scorecard";
 import type { SavedReport } from "@/lib/curlcoach/reports";
 
 export default function ReportDocument({
@@ -111,7 +112,8 @@ export default function ReportDocument({
                         {block.caption}
                       </caption>
                     )}
-                    {block.caption && (
+                    {(block.caption ||
+                      (isGroupReport(report) && block.layout !== "paired")) && (
                       <colgroup>
                         {block.widths.map((w, i) => (
                           <col

@@ -133,7 +133,7 @@ test("player generation continues automatically, exposes a partial failure and r
   });
   await page.route("**/progress-fixture", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body:
         '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
         css +
@@ -150,9 +150,11 @@ test("player generation continues automatically, exposes a partial failure and r
   await page.clock.fastForward(20000);
   expect(statusReads).toBe(1);
   releaseGeneration();
-  await expect(page.getByText("Alex: Ready", { exact: true })).toBeVisible();
   await expect(
-    page.getByText("Blair: Failed - retry available", { exact: true }),
+    page.getByRole("button", { name: "Alex", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Blair · Needs retry", { exact: true }),
   ).toBeVisible();
   expect(playerRequests).toBe(2);
   await expect(page.getByRole("article")).toContainText(summary.text);
@@ -160,7 +162,11 @@ test("player generation continues automatically, exposes a partial failure and r
   await page
     .getByRole("button", { name: "Generate remaining reports", exact: true })
     .click();
-  await expect(page.getByText("Blair: Ready", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Blair · Needs retry", { exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Blair", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Blair" })).toBeVisible();
   expect(playerRequests).toBe(3);
   await page.screenshot({
     path: "work/trend-progress-phone.png",
@@ -227,93 +233,144 @@ test.beforeAll(async () => {
   });
   workspaceJs = workspace.outputFiles[0].text;
 });
-test("event library views saved reports without generation and starts a new set with one click", async ({
+test("event library shows saved names before analytics and generates only on request", async ({
   page,
 }) => {
-  let posts = 0;
-  await page.route("**/api/curlcoach/report-events", (route) =>
-    route.fulfill({
-      json: {
-        events: [
-          {
-            id: "finished",
-            name: "Finished event",
-            date: "2026-10-01",
-            complete: true,
-            saved: 3,
-            processing: false,
+  let posts = 0,
+    lists = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const events = [
+    {
+      id: "finished",
+      name: "Finished event",
+      date: "2026-10-01",
+      complete: true,
+      saved: 3,
+      players: [{ key: "player-1", name: "Alex Greenwood" }],
+    },
+    {
+      id: "new",
+      name: "New event",
+      date: "2026-09-02",
+      complete: true,
+      saved: 0,
+    },
+  ];
+  await page.route("**/api/curlcoach/report-events", (route) => {
+    lists++;
+    return route.fulfill({ json: { events } });
+  });
+  const report = (key: string, title: string) => ({
+    key,
+    title,
+    evidence: [],
+    limitations: [],
+    narrative: {
+      eventStats: [{ text: "Saved assessment.", evidence: [] }],
+      eventTrends: [],
+    },
+  });
+  await page.route("**/api/curlcoach/reports**", async (route) => {
+    const finished =
+      new URL(route.request().url()).searchParams.get("eventId") === "finished";
+    if (route.request().method() === "POST") {
+      posts++;
+      return route.fulfill({
+        status: 409,
+        json: { error: "Fixture generation stopped." },
+      });
+    }
+    if (finished) await gate;
+    const entries = finished
+      ? ["coach", "team", "players"].map((audience) => ({
+          audience,
+          status: "ready",
+          version: 12,
+          packet: {
+            audience,
+            generatedAt: "now",
+            eventName: "Finished event",
+            policy: "shot-tracker-event-v12",
+            reports: [
+              audience === "players"
+                ? report("player-1", "Alex Greenwood")
+                : report(audience, audience + " report"),
+            ],
           },
-          {
-            id: "new",
-            name: "New event",
-            date: "2026-10-02",
-            complete: true,
-            saved: 0,
-            processing: false,
-          },
-          {
-            id: "future",
-            name: "Future event",
-            date: "2026-11-01",
-            complete: false,
-            saved: 0,
-            processing: false,
-          },
-        ],
-      },
-    }),
-  );
-  await page.route("**/api/curlcoach/reports**", (route) => {
-    if (route.request().method() === "POST") posts++;
+        }))
+      : [];
     return route.fulfill({
       json: {
         configured: true,
         eligible: true,
         reason: null,
+        entries,
         allowance: {
           seasonStart: "2026-09-01",
           used: 1,
           limit: 20,
-          reserved: false,
+          reserved: finished,
           owned: true,
-          completed: [],
+          completed: entries.map((e) => e.audience),
         },
-        entries: [],
       },
     });
   });
   await page.route("**/library-fixture", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body:
-        '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
         css +
-        '</style></head><body><div id="root"></div><script>' +
+        '</style><div id="root"></div><script>' +
         libraryJs +
-        "</script></body></html>",
+        "</script>",
     }),
   );
   await page.goto("/library-fixture");
+  const tabs = page.getByRole("navigation", { name: "Event report list" });
+  await tabs.getByRole("button", { name: "Alex Greenwood" }).click();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  release();
   await expect(
-    page
-      .getByRole("listitem")
-      .filter({ hasText: "Future event" })
-      .getByRole("button"),
-  ).toBeDisabled();
-  await page.getByRole("button", { name: "View reports", exact: true }).click();
-  await expect(
-    page.getByRole("navigation", { name: "Event report list" }),
+    page.getByRole("article", { name: "Alex Greenwood" }),
   ).toBeVisible();
-  expect(posts).toBe(0);
-  await page.getByRole("button", { name: "← All events", exact: true }).click();
-  await page
-    .getByRole("listitem")
-    .filter({ hasText: "New event" })
-    .getByRole("button", { name: "Generate reports" })
-    .click();
+  await expect(
+    page.getByRole("button", { name: "Email player report" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Report generation progress")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Generate reports", exact: true }),
-  ).toBeEnabled();
+  ).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "work/unified-library-" + page.viewportSize()?.width + ".png",
+  });
+  if (
+    await page.getByRole("combobox", { name: "Event", exact: true }).isVisible()
+  )
+    await page
+      .getByRole("combobox", { name: "Event", exact: true })
+      .selectOption("new");
+  else await page.getByRole("button", { name: /New event/ }).click();
+  await expect(
+    tabs.getByRole("button", { name: "Alex Greenwood" }),
+  ).toHaveCount(0);
+  const generate = page.getByRole("button", {
+    name: "Generate reports",
+    exact: true,
+  });
+  await expect(generate).toBeEnabled();
+  expect(posts).toBe(0);
+  expect(lists).toBe(1);
+  await generate.click();
   await expect.poll(() => posts).toBe(3);
 });
 test("report navigation is read-only, generation is explicit, and PDFs contain only the selected report", async ({
@@ -513,7 +570,7 @@ test("report navigation is read-only, generation is explicit, and PDFs contain o
   });
   await page.route("**/report-fixture", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body:
         '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
         css +
@@ -721,7 +778,7 @@ test("event sections preserve drafts and never generate on navigation", async ({
   });
   await page.route("**/workspace-fixture", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body:
         '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
         css +
@@ -756,12 +813,10 @@ test("event sections preserve drafts and never generate on navigation", async ({
   await page
     .getByRole("button", { name: "Event reports", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Individual reports", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Team report", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Individual reports", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Team report", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(
     page.getByRole("heading", { name: "Scheduled games" }),
   ).toBeHidden();
@@ -898,7 +953,7 @@ test("report email requires recipient review and explicit send; coach reports ha
   });
   await page.route("**/email-fixture", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="root"></div><script>${js}</script></body></html>`,
     }),
   );

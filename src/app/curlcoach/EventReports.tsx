@@ -9,30 +9,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { downloadReportPDF } from "@/lib/curlcoach/report-pdf";
+
 import type {
   ReportAudience,
   ReportPacket,
   ReportStatus,
 } from "@/lib/curlcoach/reports";
 const audiences = [
-  {
-    id: "coach",
-    label: "Coach report",
-    detail: "Private analysis for the coach, including individual follow-up.",
-  },
-  {
-    id: "team",
-    label: "Team report",
-    detail:
-      "Collective performance and shared practice. No individual player analysis.",
-  },
-  {
-    id: "players",
-    label: "Individual reports",
-    detail:
-      "A separate strengths and development report for each recorded player.",
-  },
+  { id: "coach", label: "Coach report" },
+  { id: "team", label: "Team report" },
+  { id: "players", label: "Individual reports" },
 ] as const;
 class ReportPreview extends Component<
   { children: ReactNode },
@@ -58,24 +44,53 @@ class ReportPreview extends Component<
 
 export default function EventReports({
   eventId,
-  renderLayout,
-  autoStart = false,
+  playerTabs = [],
+  initialStatus,
+  loadPlayerTabs = false,
+  visible = true,
+  onStatus,
 }: {
   eventId: string;
-  autoStart?: boolean;
-  renderLayout?: (navigation: ReactNode, content: ReactNode) => ReactNode;
+  playerTabs?: NonNullable<ReportStatus["players"]>;
+  initialStatus?: ReportStatus;
+  loadPlayerTabs?: boolean;
+  visible?: boolean;
+  onStatus?: (status: ReportStatus | null) => void;
 }) {
-  const [status, setStatus] = useState<ReportStatus | null>(null),
+  const [status, setStatus] = useState<ReportStatus | null>(
+      initialStatus ?? null,
+    ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState<ReportAudience | null>(null),
     [selected, setSelected] = useState<string>("coach");
+  const [earlyTabs, setEarlyTabs] = useState<
+    NonNullable<ReportStatus["players"]>
+  >([]);
+  useEffect(() => {
+    if (!loadPlayerTabs) return;
+    const c = new AbortController();
+    void fetch(
+      `/api/curlcoach/reports?eventId=${encodeURIComponent(eventId)}&view=players`,
+      { signal: c.signal, cache: "no-store" },
+    )
+      .then(async (r) => {
+        if (r.ok) {
+          const data = await r.json();
+          if (!c.signal.aborted && Array.isArray(data?.players))
+            setEarlyTabs(data.players);
+        }
+      })
+      .catch(() => undefined); // The full report response also carries these names.
+    return () => c.abort();
+  }, [eventId, loadPlayerTabs]);
   const [generatingSet, setGeneratingSet] = useState(false);
-  const started = useRef(false);
+
   const [failures, setFailures] = useState<
     Partial<Record<ReportAudience, string>>
   >({});
   const [downloading, setDownloading] = useState(false);
   const active = useRef<AbortController | null>(null);
+  const lifetime = useRef<AbortController | null>(null);
   const load = useCallback(
     async (signal?: AbortSignal) => {
       const r = await fetch(
@@ -92,29 +107,41 @@ export default function EventReports({
           result?.error ??
             "Report status could not be loaded. Refresh to try again.",
         );
-      if (!signal?.aborted) setStatus(result);
+      if (!signal?.aborted) {
+        setStatus(result);
+        onStatus?.(result);
+      }
     },
-    [eventId],
+    [eventId, onStatus],
   );
   useEffect(() => {
     const c = new AbortController();
-    setStatus(null);
-    setError("");
-    void load(c.signal).catch((e) => {
-      if (!c.signal.aborted) setError(e.message);
-    });
+    lifetime.current = c;
     return () => {
       c.abort();
       active.current?.abort();
     };
-  }, [load]);
+  }, [eventId]);
+  useEffect(() => {
+    if (!visible) return;
+    const c = new AbortController();
+    setError("");
+    void load(c.signal).catch((e) => {
+      if (!c.signal.aborted) {
+        setStatus(null);
+        onStatus?.(null);
+        setError(e.message);
+      }
+    });
+    return () => c.abort();
+  }, [load, onStatus, visible]);
   const processing = status?.entries.some(
     (e) => e.status === "processing" && !e.resumable,
   );
   useEffect(() => {
     // Local generation refreshes after each completed step. Poll only work
     // started elsewhere; each status read also loads the event's analytics.
-    if (!processing || busy) return;
+    if (!processing || busy || !visible) return;
     const c = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -127,7 +154,7 @@ export default function EventReports({
       clearTimeout(timer);
       c.abort();
     };
-  }, [processing, busy, load]);
+  }, [processing, busy, load, visible]);
   async function generate(audience: ReportAudience, upgrade = false) {
     if (busy) return;
     setBusy(audience);
@@ -192,9 +219,11 @@ export default function EventReports({
   const selectedAudience = selected.split(":")[0] as ReportAudience;
   const entry = status?.entries.find((e) => e.audience === selectedAudience);
   const packet = entry?.packet;
-  const current =
-    packet?.reports.find((r) => r.key === selected.split(":")[1]) ??
-    packet?.reports[0];
+  const current = selected.includes(":")
+    ? packet?.reports.find(
+        (r) => r.key === selected.slice(selected.indexOf(":") + 1),
+      )
+    : packet?.reports[0];
   const missing = audiences.filter(
     (a) =>
       !status?.entries.some((e) => e.audience === a.id && e.status === "ready"),
@@ -237,6 +266,7 @@ export default function EventReports({
     setGeneratingSet(true);
     try {
       for (const a of upgrade ? outdated : missing) {
+        if (lifetime.current?.signal.aborted) break;
         await generate(
           a.id,
           upgrade || !!status?.allowance.completed.includes(a.id),
@@ -246,16 +276,11 @@ export default function EventReports({
       setGeneratingSet(false);
     }
   }
-  useEffect(() => {
-    if (autoStart && status && canGenerate && !started.current) {
-      started.current = true;
-      void generateSet();
-    }
-  });
   async function download() {
     if (!current || !packet || downloading) return;
     setDownloading(true);
     try {
+      const { downloadReportPDF } = await import("@/lib/curlcoach/report-pdf");
       await downloadReportPDF(current, packet.eventName);
     } catch {
       setError("The PDF could not be downloaded. Please try again.");
@@ -263,177 +288,151 @@ export default function EventReports({
       setDownloading(false);
     }
   }
-  const navigation = (
-    <nav aria-label="Event report list" className="flex flex-col gap-1">
-      {audiences.flatMap((a) => {
-        const saved = status?.entries.find((e) => e.audience === a.id)?.packet;
-        const choices =
-          a.id === "players" && saved?.reports.length
-            ? saved.reports.map((r) => ({
-                key: "players:" + r.key,
-                label: r.title,
-              }))
-            : [{ key: a.id, label: a.label }];
-        return (
-          <div key={a.id} className="flex flex-col gap-1">
-            {renderLayout && a.id === "players" && !!saved?.reports.length && (
-              <button
-                className="min-h-11 rounded px-3 py-3 text-left text-sm font-semibold hover:bg-slate-500/20"
-                aria-expanded={selectedAudience === "players"}
-                onClick={() => setSelected("players")}
-              >
-                Individual reports
-              </button>
-            )}
-            {choices
-              .filter(
-                () =>
-                  !renderLayout ||
-                  a.id !== "players" ||
-                  !saved?.reports.length ||
-                  selectedAudience === "players",
-              )
-              .map((c) => (
-                <button
-                  key={c.key}
-                  aria-current={
-                    selected === c.key ||
-                    (selected === "players" &&
-                      c.key === "players:" + saved?.reports[0]?.key)
-                      ? "page"
-                      : undefined
-                  }
-                  className={
-                    "min-h-11 rounded px-3 py-3 text-left text-sm " +
-                    (selected === c.key ||
-                    (selected === "players" &&
-                      c.key === "players:" + saved?.reports[0]?.key)
-                      ? "bg-cyan-400 font-bold text-slate-950"
-                      : "hover:bg-slate-500/20")
-                  }
-                  onClick={() => setSelected(c.key)}
-                >
-                  {c.label}
-                </button>
-              ))}
-          </div>
-        );
-      })}
-    </nav>
-  );
-  const content = (
-    <section
-      className="event-card shot-tracker-reports space-y-5"
-      aria-label="Shot Tracker event reports"
-    >
-      {" "}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold">Event reports</h2>
-          <a
-            className="inline-flex min-h-11 items-center text-sm underline"
-            href="/shot-tracker/reports"
+  const playerEntry = status?.entries.find((e) => e.audience === "players");
+  const savedPlayers = playerEntry?.packet?.reports ?? [];
+  // Saved keys and names are authoritative for old editions, even if today's roster changed.
+  const players = savedPlayers.map((r) => ({ key: r.key, name: r.title }));
+  const provisional = status
+    ? (status.players ?? [])
+    : loadPlayerTabs
+      ? earlyTabs
+      : playerTabs;
+  for (const player of playerEntry?.status === "ready" ? [] : provisional) {
+    if (!players.some((p) => p.key === player.key)) players.push(player);
+  }
+  const choices = [
+    { key: "coach", name: "Coach", label: "Coach report" },
+    { key: "team", name: "Team", label: "Team report" },
+    ...players.map((p) => {
+      const first = p.name.trim().split(/\s+/)[0];
+      const unique =
+        players.filter((other) => other.name.trim().split(/\s+/)[0] === first)
+          .length === 1;
+      return {
+        key: "players:" + p.key,
+        name: unique ? first : p.name,
+        label: p.name,
+      };
+    }),
+  ];
+  const selectedKey =
+    selected === "players" && current ? "players:" + current.key : selected;
+  return (
+    <section className="report-viewer" aria-label="Shot Tracker event reports">
+      <div className="report-actions">
+        {canUpgrade && (
+          <button
+            className="btn-secondary"
+            disabled={generatingSet || !!busy || !!processing}
+            onClick={() => void generateSet(true)}
           >
-            All events
-          </a>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {status?.allowance && (
-            <span className="text-sm">
-              {status.allowance.used} / {status.allowance.limit} events this
-              season
-            </span>
-          )}
-          {canUpgrade && (
+            {outdated.length === 1 && outdated[0].id === "players"
+              ? "Update player reports"
+              : "Update reports"}
+          </button>
+        )}
+        {status && !!missing.length && (
+          <button
+            className="btn"
+            disabled={!canGenerate || generatingSet || !!busy || !!processing}
+            onClick={() => void generateSet()}
+          >
+            {generatingSet || busy || processing
+              ? "Generating reports…"
+              : missing.length === audiences.length
+                ? "Generate reports"
+                : "Generate remaining reports"}
+          </button>
+        )}
+        {current && packet && (
+          <>
+            {selectedAudience !== "coach" && entry?.status === "ready" && (
+              <ReportEmail
+                key={eventId + ":" + selectedAudience + ":" + current.key}
+                eventId={eventId}
+                audience={selectedAudience}
+                reportKey={current.key}
+              />
+            )}
             <button
-              className="btn min-h-11"
-              disabled={generatingSet || !!busy || !!processing}
-              onClick={() => void generateSet(true)}
+              className="btn"
+              onClick={() => void download()}
+              disabled={downloading}
             >
-              {outdated.length === 1 && outdated[0].id === "players"
-                ? "Update player reports"
-                : "Update reports"}
+              {downloading ? "Preparing PDF…" : "Download PDF"}
             </button>
-          )}
-          {!!missing.length && (
-            <button
-              className="btn min-h-11"
-              disabled={!canGenerate || generatingSet || !!busy || !!processing}
-              onClick={() => void generateSet()}
-            >
-              {generatingSet || busy || processing
-                ? "Generating reports…"
-                : missing.length === audiences.length
-                  ? "Generate reports"
-                  : "Generate remaining reports"}
-            </button>
-          )}
-        </div>
-      </header>
-      {status && (
-        <div
-          aria-label="Report generation progress"
-          aria-live="polite"
-          className="rounded-lg border border-slate-500/40 p-4 space-y-2"
-        >
-          {audiences.map((a) => {
-            const item = status.entries.find((e) => e.audience === a.id);
-            const running =
-              busy === a.id ||
-              (item?.status === "processing" && !item.resumable);
-            const state =
-              item?.status === "ready"
-                ? "Ready"
-                : failures[a.id] || item?.status === "failed"
-                  ? "Needs retry"
-                  : running
-                    ? "Generating"
-                    : item?.resumable
-                      ? "Paused - resume remaining reports"
-                      : generatingSet
-                        ? "Queued"
-                        : "Not generated";
-            return (
-              <div key={a.id}>
-                <p className="font-semibold">
-                  {a.label}: {state}
-                </p>
-                {failures[a.id] && (
-                  <p role="alert" className="text-sm">
-                    {failures[a.id]}
+          </>
+        )}
+      </div>
+      <nav className="report-switcher" aria-label="Event report list">
+        {choices.map((c) => (
+          <button
+            type="button"
+            key={c.key}
+            aria-label={c.label}
+            aria-current={selectedKey === c.key ? "page" : undefined}
+            onClick={() => setSelected(c.key)}
+          >
+            {c.name}
+          </button>
+        ))}
+      </nav>
+      {status &&
+        (busy ||
+          processing ||
+          Object.values(failures).some(Boolean) ||
+          status.entries.some((e) => e.status === "failed" || e.resumable)) && (
+          <div className="report-progress" aria-live="polite">
+            {audiences.map((a) => {
+              const item = status.entries.find((e) => e.audience === a.id);
+              const failed = failures[a.id] || item?.status === "failed";
+              if (
+                item?.status === "ready" ||
+                (!failed &&
+                  !item?.resumable &&
+                  !(busy === a.id || item?.status === "processing"))
+              )
+                return null;
+              const remaining =
+                a.id === "players"
+                  ? players.filter(
+                      (p) =>
+                        !item?.readyKeys?.includes(p.key) &&
+                        !item?.packet?.reports.some((r) => r.key === p.key),
+                    )
+                  : [];
+              return (
+                <div key={a.id}>
+                  <p>
+                    {remaining[0]?.name ?? a.label} ·{" "}
+                    {failed
+                      ? "Needs retry"
+                      : busy === a.id || processing
+                        ? "Generating…"
+                        : "Ready to resume"}
                   </p>
-                )}
-                {a.id === "players" &&
-                  status.players?.map((p) => {
-                    const ready =
-                      item?.packet?.reports.some((r) => r.key === p.key) ||
-                      item?.readyKeys?.includes(p.key);
-                    const firstMissing = status.players?.find(
-                      (x) => !item?.readyKeys?.includes(x.key),
-                    );
-                    return (
-                      <p className="text-sm" key={p.key}>
-                        {p.name}:{" "}
-                        {ready
-                          ? "Ready"
-                          : running && firstMissing?.key === p.key
-                            ? "Generating"
-                            : state === "Needs retry"
-                              ? firstMissing?.key === p.key
-                                ? "Failed - retry available"
-                                : "Waiting for retry"
-                              : "Queued"}
-                      </p>
-                    );
-                  })}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {!status && !error && <p role="status">Loading reports…</p>}
-      {status && !current && status.reason && (
-        <p role="status">{status.reason}</p>
+                  {failures[a.id] && <p role="alert">{failures[a.id]}</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            className="btn-secondary"
+            onClick={() => {
+              setError("");
+              const signal = lifetime.current?.signal;
+              void load(signal).catch((e) => {
+                if (!signal?.aborted) setError(e.message);
+              });
+            }}
+          >
+            Retry
+          </button>
+        </p>
       )}
       {status && !status.allowance.owned && (
         <p>These reports are private to another coaching account.</p>
@@ -446,56 +445,32 @@ export default function EventReports({
       {status && !status.configured && !!missing.length && (
         <p>Generation is unavailable. Saved reports can still be viewed.</p>
       )}
-      {error && <p role="alert">{error}</p>}
-      <div className="min-w-0">
-        {current && packet ? (
-          <>
-            <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
-              <button
-                className="btn min-h-11"
-                onClick={() => void download()}
-                disabled={downloading}
-              >
-                {downloading ? "Preparing PDF…" : "Download PDF"}
-              </button>
-            </div>
-            {selectedAudience !== "coach" && entry?.status === "ready" && (
-              <ReportEmail
-                key={`${eventId}:${selectedAudience}:${current.key}`}
-                eventId={eventId}
-                audience={selectedAudience}
-                reportKey={current.key}
-              />
-            )}
-            <ReportPreview
-              key={`${eventId}:${selectedAudience}:${current.key}:${packet.generatedAt}`}
-            >
-              <ReportDocument report={current} eventName={packet.eventName} />
-            </ReportPreview>
-          </>
-        ) : (
-          <div className="rounded border border-slate-500 p-6">
-            <h3 className="mb-2 text-xl font-bold">
-              {audiences.find((a) => a.id === selectedAudience)?.label}
-            </h3>
-            <p>
-              {generatingSet || busy || processing
-                ? "Your reports are being written. You can open saved reports while you wait."
-                : "No report generated yet. Use Generate reports when your event data is ready."}
-            </p>
-          </div>
-        )}
-      </div>
+      {current && packet ? (
+        <ReportPreview
+          key={
+            eventId +
+            ":" +
+            selectedAudience +
+            ":" +
+            current.key +
+            ":" +
+            packet.generatedAt
+          }
+        >
+          <ReportDocument report={current} eventName={packet.eventName} />
+        </ReportPreview>
+      ) : (
+        !error && (
+          <p className="report-empty" role="status">
+            {!status
+              ? "Opening report…"
+              : status.reason ||
+                (busy || generatingSet || processing
+                  ? "Generating reports…"
+                  : "No report generated yet.")}
+          </p>
+        )
+      )}
     </section>
-  );
-  return renderLayout ? (
-    renderLayout(navigation, content)
-  ) : (
-    <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
-      <div className="border-b border-slate-500 pb-4 md:border-b-0 md:border-r md:pr-4">
-        {navigation}
-      </div>
-      {content}
-    </div>
   );
 }

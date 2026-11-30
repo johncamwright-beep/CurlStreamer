@@ -31,6 +31,7 @@ vi.mock("./shot-tracker-ai", async (importOriginal) => ({
 }));
 import {
   generateEventReports,
+  getEventReports,
   listReportEvents,
   reportFingerprint,
   resolveReportPlayerIds,
@@ -124,7 +125,16 @@ it("lists completed and unfinished events without generating or exposing report 
             {
               status: "ready",
               updated_at: new Date().toISOString(),
-              packet: { private: "content" },
+              audience: "players",
+              packet: {
+                reports: [
+                  {
+                    key: "player-1",
+                    title: "Alex Greenwood",
+                    narrative: "private content",
+                  },
+                ],
+              },
             },
           ]
         : [],
@@ -133,6 +143,9 @@ it("lists completed and unfinished events without generating or exposing report 
   expect(result.map((e) => [e.name, e.complete, e.saved])).toEqual([
     ["Upcoming", false, 0],
     ["Finished", true, 1],
+  ]);
+  expect(result[1].players).toEqual([
+    { key: "player-1", name: "Alex Greenwood" },
   ]);
   expect(JSON.stringify(result)).not.toContain("private");
   expect(m.generate).not.toHaveBeenCalled();
@@ -143,6 +156,47 @@ it("lists completed and unfinished events without generating or exposing report 
       p_org: account.organizationId,
     });
   }
+});
+it("reuses only completed views for the same coach and event after fresh authorization", async () => {
+  const e = event();
+  e.games = [];
+  m.source.mockResolvedValue({ event: e });
+  let revision = "2026-11-30T10:00:00Z";
+  const stored = () =>
+    (["coach", "team", "players"] as const).map((audience) => ({
+      audience,
+      status: "ready",
+      updated_at: revision,
+      fingerprint: "old",
+      packet: { audience, reports: [], policy: "old" },
+    }));
+  const allowance = {
+    seasonStart: "2026-09-01",
+    limit: 20,
+    reserved: true,
+    owned: true,
+    completed: ["coach", "team", "players"],
+    used: 1,
+  };
+  m.rpc.mockImplementation(async (name) => ({
+    data: name === "read_shot_tracker_reports" ? stored() : allowance,
+    error: null,
+  }));
+  await getEventReports(account, e.id);
+  await getEventReports(account, e.id);
+  expect(m.source).toHaveBeenCalledTimes(1);
+  expect(
+    m.rpc.mock.calls.filter(([name]) => name === "read_shot_tracker_reports"),
+  ).toHaveLength(2);
+  await getEventReports({ ...account, userId: "another-coach" }, e.id);
+  expect(m.source).toHaveBeenCalledTimes(2);
+  revision = "2026-11-30T10:01:00Z";
+  await getEventReports(account, e.id);
+  expect(m.source).toHaveBeenCalledTimes(3);
+  m.rpc.mockResolvedValue({ data: null, error: "private access denied" });
+  await expect(getEventReports(account, e.id)).rejects.toThrow(
+    "Private report storage unavailable",
+  );
 });
 it("invalidates cached evidence when scores, roster, status or grades change", () => {
   const e = event(),

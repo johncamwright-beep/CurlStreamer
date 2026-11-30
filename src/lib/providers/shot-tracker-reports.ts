@@ -30,13 +30,17 @@ import {
   selectPromptEvidence,
 } from "./shot-tracker-ai";
 
-export async function loadReportEvent(account: CoachAccount, eventId: string) {
+export async function loadReportEvent(
+  account: CoachAccount,
+  eventId: string,
+  summaryOnly = false,
+) {
   const { event } = await loadProductionStreamerEvent(
     eventId,
     undefined,
     undefined,
     account,
-    { includeHistory: true },
+    { includeHistory: !summaryOnly, details: !summaryOnly },
   );
   if (event.id !== eventId || event.organizationId !== account.organizationId)
     throw new Error("Event unavailable");
@@ -57,13 +61,24 @@ export async function loadReportEvent(account: CoachAccount, eventId: string) {
   games.forEach((game, index) => {
     game.state = states[index];
   });
-  await loadEventDifficulty({ ...event, games }, account.userId, false, true);
+  if (!summaryOnly)
+    await loadEventDifficulty({ ...event, games }, account.userId, false, true);
   return event;
+}
+function fingerprintHistory(event: CoachEvent) {
+  return {
+    eventPerformance: reportEventPerformance(event),
+    playerEventPerformance: reportPlayers(event).map((p) => ({
+      playerId: p.id,
+      performance: reportEventPerformance(event, p.id),
+    })),
+  };
 }
 export function reportFingerprint(
   event: CoachEvent,
   audience: ReportAudience,
   policy = reportPolicy(audience),
+  history = () => fingerprintHistory(event),
 ) {
   return createHash("sha256")
     .update(
@@ -82,15 +97,7 @@ export function reportFingerprint(
           : {}),
         model: process.env.SHOT_TRACKER_AI_MODEL ?? "",
         audience,
-        ...(Number(policy.match(/-v(\d+)$/)?.[1]) >= 10
-          ? {
-              eventPerformance: reportEventPerformance(event),
-              playerEventPerformance: reportPlayers(event).map((p) => ({
-                playerId: p.id,
-                performance: reportEventPerformance(event, p.id),
-              })),
-            }
-          : {}),
+        ...(Number(policy.match(/-v(\d+)$/)?.[1]) >= 10 ? history() : {}),
         ...(audience === "players" && policy === reportPolicy("players")
           ? {
               historyRevisions: (event.performanceHistory ?? [])
@@ -157,91 +164,159 @@ async function rpc(
   if (error) throw new Error("Private report storage unavailable");
   return data;
 }
-export async function getEventReports(
+const storedReports = z.array(
+  z.object({
+    audience: z.enum(["coach", "team", "players"]),
+    fingerprint: z.string(),
+    status: z.enum(["ready", "processing", "failed"]),
+    updated_at: z.string(),
+    packet: z.unknown(),
+    step_pending: z.boolean().optional(),
+    generation_version: z.number().optional(),
+    progress: z.record(z.string(), z.unknown()).optional(),
+  }),
+);
+
+const allowanceSchema = z.object({
+  seasonStart: z.string(),
+  used: z.number().int().nonnegative(),
+  limit: z.literal(20),
+  reserved: z.boolean(),
+  owned: z.boolean(),
+  completed: z.array(z.enum(["coach", "team", "players"])),
+});
+
+async function reportView(
   account: CoachAccount,
-  event: CoachEvent,
-): Promise<ReportStatus> {
-  const rows = z
-    .array(
-      z.object({
-        audience: z.enum(["coach", "team", "players"]),
-        fingerprint: z.string(),
-        status: z.enum(["ready", "processing", "failed"]),
-        updated_at: z.string(),
-        packet: z.unknown(),
-        step_pending: z.boolean().optional(),
-        generation_version: z.number().optional(),
-        progress: z.record(z.string(), z.unknown()).optional(),
-      }),
-    )
-    .parse(await rpc("read_shot_tracker_reports", account, event.id));
+  source: CoachEvent | string,
+  rows: z.infer<typeof storedReports>,
+) {
+  const event =
+    typeof source === "string"
+      ? await loadReportEvent(account, source, !rows.length)
+      : source;
+  const reason = eventReportEligibility(event);
+  let previous: ReturnType<typeof fingerprintHistory> | undefined;
+  const history = () => (previous ??= fingerprintHistory(event));
   return {
-    allowance: z
-      .object({
-        seasonStart: z.string(),
-        used: z.number().int().nonnegative(),
-        limit: z.literal(20),
-        reserved: z.boolean(),
-        owned: z.boolean(),
-        completed: z.array(z.enum(["coach", "team", "players"])),
-      })
-      .parse(
-        await rpc("read_shot_tracker_report_allowance", account, event.id),
-      ),
-    configured: !!reportAIConfig(),
-    eligible: !eventReportEligibility(event),
-    reason: eventReportEligibility(event),
+    eligible: !reason,
+    reason,
     players: reportPlayers(event).map((p, i) => ({
       key: `player-${i + 1}`,
       name: p.name,
     })),
-    entries: rows.map((r) => ({
-      readyKeys:
-        r.fingerprint === reportFingerprint(event, r.audience)
-          ? Object.keys(r.progress ?? {})
-          : [],
-      resumable: !!r.step_pending,
-      version: r.generation_version,
-      audience: r.audience,
-      status:
-        r.status === "processing" &&
-        !r.step_pending &&
-        Date.parse(r.updated_at) < Date.now() - 180_000
-          ? "failed"
-          : r.status,
-      stale: r.fingerprint !== reportFingerprint(event, r.audience),
-      packet:
-        r.status === "ready"
-          ? withReportAnalysis(
-              resolveReportPlayerIds(
-                r.packet as ReportPacket,
-                event,
-                r.fingerprint ===
-                  reportFingerprint(
-                    event,
-                    r.audience,
-                    (r.packet as ReportPacket)?.policy,
-                  ),
-              ),
-              event,
-            )
-          : r.fingerprint === reportFingerprint(event, r.audience) &&
-              Object.keys(r.progress ?? {}).length
-            ? withReportAnalysis(
-                {
-                  eventName: event.name,
-                  audience: r.audience,
-                  policy: reportPolicy(r.audience),
-                  generatedAt: r.updated_at,
-                  reports: Object.values(
-                    r.progress ?? {},
-                  ) as ReportPacket["reports"],
-                },
-                event,
-              )
-            : null,
-    })),
+    entries: rows.map((r) => {
+      const policy = reportPolicy(r.audience);
+      const matches =
+        r.fingerprint === reportFingerprint(event, r.audience, policy, history);
+      const saved = r.packet as ReportPacket | null;
+      const pending = matches
+        ? (Object.values(r.progress ?? {}) as ReportPacket["reports"])
+        : [];
+      let packet: ReportPacket | null = null;
+      if (r.status === "ready" && saved) {
+        const sameSnapshot =
+          saved.policy === policy
+            ? matches
+            : r.fingerprint ===
+              reportFingerprint(event, r.audience, saved.policy, history);
+        packet = withReportAnalysis(
+          resolveReportPlayerIds(saved, event, sameSnapshot),
+          event,
+        );
+      } else if (pending.length) {
+        packet = withReportAnalysis(
+          {
+            eventName: event.name,
+            audience: r.audience,
+            policy,
+            generatedAt: r.updated_at,
+            reports: pending,
+          },
+          event,
+        );
+      }
+      return {
+        readyKeys: matches ? Object.keys(r.progress ?? {}) : [],
+        resumable: !!r.step_pending,
+        version: r.generation_version,
+        audience: r.audience,
+        status:
+          r.status === "processing" &&
+          !r.step_pending &&
+          Date.parse(r.updated_at) < Date.now() - 180_000
+            ? ("failed" as const)
+            : r.status,
+        stale: !matches,
+        packet,
+      };
+    }),
   };
+}
+
+// Only finished report sets are reusable. Check private storage and ownership on
+// every read, even on a hit. Chart corrections age out within one minute.
+const finishedViews = new Map<
+  string,
+  { version: string; until: number; view: ReturnType<typeof reportView> }
+>();
+
+export async function getEventReports(
+  account: CoachAccount,
+  source: CoachEvent | string,
+): Promise<ReportStatus> {
+  const id = typeof source === "string" ? source : source.id;
+  const [stored, usage] = await Promise.all([
+    rpc("read_shot_tracker_reports", account, id),
+    rpc("read_shot_tracker_report_allowance", account, id),
+  ]);
+  const rows = storedReports.parse(stored);
+  const allowance = allowanceSchema.parse(usage);
+  const key = [account.organizationId, account.userId, id].join(":");
+  const reusable =
+    typeof source === "string" &&
+    allowance.owned &&
+    rows.length === 3 &&
+    rows.every((r) => r.status === "ready");
+  const version = JSON.stringify(
+    rows
+      .map((r) => [
+        r.audience,
+        r.generation_version,
+        r.updated_at,
+        r.fingerprint,
+      ])
+      .sort(),
+  );
+  let cached = finishedViews.get(key);
+  if (
+    !reusable ||
+    !cached ||
+    cached.version !== version ||
+    cached.until <= Date.now()
+  ) {
+    finishedViews.delete(key);
+    cached = {
+      version,
+      until: Date.now() + 60_000,
+      view: reportView(account, source, rows),
+    };
+    if (reusable) {
+      if (finishedViews.size >= 6)
+        finishedViews.delete(finishedViews.keys().next().value!);
+      finishedViews.set(key, cached);
+    }
+  }
+  try {
+    return {
+      ...(await cached.view),
+      allowance,
+      configured: !!reportAIConfig(),
+    };
+  } catch (error) {
+    if (finishedViews.get(key) === cached) finishedViews.delete(key);
+    throw error;
+  }
 }
 export class ReportError extends Error {
   constructor(
@@ -250,6 +325,28 @@ export class ReportError extends Error {
   ) {
     super(message);
   }
+}
+function savedPlayerTabs(packet: unknown) {
+  const parsed = z
+    .object({
+      reports: z.array(z.object({ key: z.string(), title: z.string() })),
+    })
+    .safeParse(packet);
+  return parsed.success
+    ? parsed.data.reports.map((r) => ({ key: r.key, name: r.title }))
+    : [];
+}
+
+export async function getSavedPlayerTabs(
+  account: CoachAccount,
+  eventId: string,
+) {
+  const rows = storedReports.parse(
+    await rpc("read_shot_tracker_reports", account, eventId),
+  );
+  return savedPlayerTabs(
+    rows.find((r) => r.audience === "players" && r.status === "ready")?.packet,
+  );
 }
 export async function listReportEvents(account: CoachAccount) {
   const [events, games] = await Promise.all([
@@ -279,6 +376,7 @@ export async function listReportEvents(account: CoachAccount) {
     saved: number;
     started: boolean;
     processing: boolean;
+    players: { key: string; name: string }[];
   }[] = [];
   let next = 0;
   await Promise.all(
@@ -288,6 +386,8 @@ export async function listReportEvents(account: CoachAccount) {
         const rows = z
           .array(
             z.object({
+              audience: z.string().optional(),
+              packet: z.unknown(),
               status: z.string(),
               updated_at: z.string(),
               step_pending: z.boolean().optional(),
@@ -304,6 +404,10 @@ export async function listReportEvents(account: CoachAccount) {
           complete:
             eventGames.length > 0 &&
             eventGames.every((g) => g.game_status === "completed"),
+          players: savedPlayerTabs(
+            rows.find((r) => r.audience === "players" && r.status === "ready")
+              ?.packet,
+          ),
           saved: rows.filter((r) => r.status === "ready").length,
           started: rows.length > 0,
           processing: rows.some(

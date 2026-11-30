@@ -344,6 +344,10 @@ function WorkspaceContent({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
+  const [visitedReports, setVisitedReports] = useState(false);
+  useEffect(() => {
+    if (view === "Event reports") setVisitedReports(true);
+  }, [view]);
   useEffect(() => {
     if (open) void reloadMetrics();
   }, [open, reloadMetrics]);
@@ -923,7 +927,7 @@ function WorkspaceContent({
             onTabChange={changeAnalysisTab}
           />
         )}
-        <header className="event-header">
+        <header className="event-header" hidden={view === "Event reports"}>
           <div className="flex flex-wrap items-center gap-x-4">
             <h1>{view === "Analysis" ? ANALYSIS_TABS[analysisTab] : view}</h1>
             {view === "Analysis" && analysisTab === "performance" && (
@@ -1249,6 +1253,22 @@ function WorkspaceContent({
               ? "Loading event…"
               : error || statsError}
         </p>
+        {open && (visitedReports || view === "Event reports") && (
+          <div hidden={view !== "Event reports"}>
+            {mode === "streamer" ? (
+              <EventReportLibrary
+                key={accountScope?.organizationId + ":" + accountScope?.actorId}
+                active={view === "Event reports"}
+                initialEventId={eventId || initialEventId}
+              />
+            ) : (
+              <p>
+                AI reports are available for completed events in a connected
+                Shot Tracker account.
+              </p>
+            )}
+          </div>
+        )}
         {!open ? (
           <form className="event-card" action={unlock}>
             <h2>Unlock your local session</h2>
@@ -1267,7 +1287,7 @@ function WorkspaceContent({
             </a>
           )
         ) : !event || (eventId && event.id !== eventId) ? (
-          <section className="event-card">
+          <section className="event-card" hidden={view === "Event reports"}>
             <h2>{error ? "Event data is unavailable" : "Loading event…"}</h2>
             {view === "Charting" && data && gamePicker}
             {error && (
@@ -1298,15 +1318,6 @@ function WorkspaceContent({
             {view === "Enhanced review" && (
               <EnhancedReview key={event.id} event={event} />
             )}
-            {view === "Event reports" &&
-              (mode === "streamer" ? (
-                <EventReportLibrary />
-              ) : (
-                <p>
-                  AI reports are available for completed events in a connected
-                  Shot Tracker account.
-                </p>
-              ))}
             <div hidden={view !== "Charting"}>
               {game &&
                 (source === "sample" ||

@@ -76,7 +76,7 @@ it("uses server-authorized event and private no-store responses", async () => {
   );
 });
 it("never leaks source errors", async () => {
-  m.load.mockRejectedValue(new Error("secret DB details"));
+  m.get.mockRejectedValue(new Error("secret DB details"));
   const r = await GET(
     new Request(`http://localhost/api/curlcoach/reports?eventId=${eventId}`),
   );

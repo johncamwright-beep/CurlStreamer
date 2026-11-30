@@ -5,6 +5,7 @@ import { requireCoachAccount } from "@/lib/curlcoach/production-access";
 import { reportRequestSchema } from "@/lib/curlcoach/reports";
 import {
   getEventReports,
+  getSavedPlayerTabs,
   generateEventReports,
   loadReportEvent,
   ReportError,
@@ -25,7 +26,14 @@ async function handle(request: Request, write: boolean) {
         { status: 403, headers },
       );
     const parsed = (
-      write ? reportRequestSchema : z.object({ eventId: z.uuid() }).strict()
+      write
+        ? reportRequestSchema
+        : z
+            .object({
+              eventId: z.uuid(),
+              view: z.literal("players").optional(),
+            })
+            .strict()
     ).safeParse(
       write
         ? await request.json().catch(() => null)
@@ -36,8 +44,8 @@ async function handle(request: Request, write: boolean) {
         { error: "Invalid report selection." },
         { status: 400, headers },
       );
-    const event = await loadReportEvent(account, parsed.data.eventId);
     if (write) {
+      const event = await loadReportEvent(account, parsed.data.eventId);
       const input = reportRequestSchema.parse(parsed.data);
       return NextResponse.json(
         {
@@ -51,9 +59,18 @@ async function handle(request: Request, write: boolean) {
         { headers },
       );
     }
-    return NextResponse.json(await getEventReports(account, event), {
-      headers,
-    });
+    if ("view" in parsed.data && parsed.data.view === "players") {
+      return NextResponse.json(
+        { players: await getSavedPlayerTabs(account, parsed.data.eventId) },
+        { headers },
+      );
+    }
+    return NextResponse.json(
+      await getEventReports(account, parsed.data.eventId),
+      {
+        headers,
+      },
+    );
   } catch (error) {
     return NextResponse.json(
       {

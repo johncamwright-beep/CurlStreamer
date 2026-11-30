@@ -133,13 +133,16 @@ export function ReportEmail({
   const fieldClass =
     "min-h-11 rounded border border-slate-500 bg-slate-800 p-3";
   return (
-    <section className="mb-5 grid gap-3" aria-label="Email this report">
+    <section className="report-email-control" aria-label="Email this report">
       <button
         className="btn-secondary min-h-11 justify-self-start"
         disabled={busy}
         onClick={() => void review()}
+        aria-label={
+          audience === "team" ? "Email team report" : "Email player report"
+        }
       >
-        {audience === "team" ? "Email team report" : "Email player report"}
+        Email
       </button>
       {preview && (
         <dialog
@@ -295,7 +298,7 @@ export function ReportEmail({
           </form>
         </dialog>
       )}
-      {!preview && <p role="status">{message}</p>}
+      {!preview && message && <p role="status">{message}</p>}
     </section>
   );
 }

@@ -36,48 +36,31 @@ export function EventWorkspace({
       {label}
     </button>
   );
-  function layout(reportNavigation?: ReactNode, reportContent?: ReactNode) {
-    return (
-      <div className="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
-        <aside
-          className="space-y-2 rounded-xl border border-slate-500/40 p-2 md:sticky md:top-5"
-          aria-label="Event navigation"
-        >
-          {reportsEnabled && (
-            <>
-              {button("reports", "Event reports")}
-              <div
-                hidden={section !== "reports"}
-                className="ml-3 border-l border-slate-500/40 pl-2"
-              >
-                {reportNavigation}
-              </div>
-            </>
-          )}
-          {edit && button("edit", "Edit event")}
-          {button("schedule", "Schedule games")}
-        </aside>
-        <div className="min-w-0">
-          {reportsEnabled && (
-            <div id="event-reports" hidden={section !== "reports"}>
-              {reportContent}
-            </div>
-          )}
-          {edit && (
-            <div id="event-edit" hidden={section !== "edit"}>
-              {edit}
-            </div>
-          )}
-          <div id="event-schedule" hidden={section !== "schedule"}>
-            {schedule}
+  return (
+    <div className="grid items-start gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
+      <aside
+        className="space-y-2 rounded-xl border border-slate-500/40 p-2 md:sticky md:top-5"
+        aria-label="Event navigation"
+      >
+        {reportsEnabled && button("reports", "Event reports")}
+        {edit && button("edit", "Edit event")}
+        {button("schedule", "Schedule games")}
+      </aside>
+      <div className="min-w-0">
+        {reportsEnabled && (
+          <div id="event-reports" hidden={section !== "reports"}>
+            <EventReports key={eventId} eventId={eventId} loadPlayerTabs />
           </div>
+        )}
+        {edit && (
+          <div id="event-edit" hidden={section !== "edit"}>
+            {edit}
+          </div>
+        )}
+        <div id="event-schedule" hidden={section !== "schedule"}>
+          {schedule}
         </div>
       </div>
-    );
-  }
-  return reportsEnabled ? (
-    <EventReports eventId={eventId} renderLayout={layout} />
-  ) : (
-    layout()
+    </div>
   );
 }

@@ -55,7 +55,7 @@ export function reportPercentages(report: SavedReport) {
     });
   return values;
 }
-export function reportSections(report: SavedReport) {
+export function reportSections(report: SavedReport, includeReview = false) {
   if ("eventStats" in report.narrative) return [];
   const names = new Map(
     report.evidence.flatMap((e) => {
@@ -79,6 +79,7 @@ export function reportSections(report: SavedReport) {
     {
       title: "Next practice",
       findings:
+        !includeReview &&
         !report.highlights &&
         report.misses?.practice.length &&
         !report.advanced?.recorded &&
@@ -89,6 +90,9 @@ export function reportSections(report: SavedReport) {
             }))
           : report.narrative.practice,
     },
+    ...(includeReview
+      ? [{ title: "For review", findings: report.narrative.review ?? [] }]
+      : []),
   ]
     .filter((section) => section.findings.length)
     .map((section) => ({

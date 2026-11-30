@@ -97,6 +97,7 @@ export function reportMatrix(
   title: ReportMatrix["title"],
   periods: Period[],
   pooled: PlayerPeriodStats | undefined,
+  compact = false,
 ): ReportMatrix {
   const row = (
     label: string,
@@ -109,7 +110,19 @@ export function reportMatrix(
     better,
   });
   const groups: ReportMatrix["groups"] = [];
-  function group(title: string, metric: Metric, rows: Row[]) {
+  const matrix: ReportMatrix = {
+    kind: "matrix",
+    title,
+    columns: periods.map(({ key, name }) => ({ key, name })),
+    groups,
+  };
+  function group(
+    title: string,
+    metric: Metric,
+    rows: Row[],
+    detailOnly = false,
+  ) {
+    if (compact && detailOnly) return;
     if (rows.length)
       groups.push({
         title,
@@ -138,28 +151,33 @@ export function reportMatrix(
       .map((t) => row(t, (s) => shooting(s.byType[t]))),
   );
   const levels = ["A", "B", "C"] as const;
-  group("Shot difficulty · share of rated calls", "share", [
-    row("Calls rated", (s) => share(s.observed, s.attempts), "neutral"),
-    row(
-      "Moderate or difficult",
-      (s) =>
-        share(
-          s.bands.reduce((n, b) => n + (b.level === "A" ? 0 : b.calls), 0),
-          s.observed,
-        ),
-      "neutral",
-    ),
-    ...levels.map((level) =>
+  group(
+    "Shot difficulty · share of rated calls",
+    "share",
+    [
+      row("Calls rated", (s) => share(s.observed, s.attempts), "neutral"),
       row(
-        difficultyLabels[level],
-        (s) => {
-          const band = s.bands.find((b) => b.level === level);
-          return band ? share(band.calls, s.observed) : missing;
-        },
+        "Moderate or difficult",
+        (s) =>
+          share(
+            s.bands.reduce((n, b) => n + (b.level === "A" ? 0 : b.calls), 0),
+            s.observed,
+          ),
         "neutral",
       ),
-    ),
-  ]);
+      ...levels.map((level) =>
+        row(
+          difficultyLabels[level],
+          (s) => {
+            const band = s.bands.find((b) => b.level === level);
+            return band ? share(band.calls, s.observed) : missing;
+          },
+          "neutral",
+        ),
+      ),
+    ],
+    true,
+  );
   group(
     "Shooting by difficulty",
     "shooting",
@@ -211,6 +229,7 @@ export function reportMatrix(
         "neutral",
       ),
     ),
+    true,
   );
   group(
     "Recurring misses by shot · share of tagged shots of that type",
@@ -226,6 +245,7 @@ export function reportMatrix(
       ),
     ),
   );
+  if (compact) return matrix;
   for (const field of technicalFields) {
     const observation = (s: PlayerPeriodStats) =>
       s.technical.find((g) => g.title === field.title);
@@ -268,10 +288,5 @@ export function reportMatrix(
       ),
     );
   }
-  return {
-    kind: "matrix",
-    title,
-    columns: periods.map(({ key, name }) => ({ key, name })),
-    groups,
-  };
+  return matrix;
 }

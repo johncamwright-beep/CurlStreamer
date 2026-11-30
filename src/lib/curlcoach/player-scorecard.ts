@@ -11,8 +11,13 @@ type Point = EventPerformancePoint & {
   playerStats: NonNullable<EventPerformancePoint["playerStats"]>;
 };
 const pct = (n: number | null) => (n === null ? "—" : n.toFixed(1) + "%");
-export function playerScorecard(report: SavedReport) {
-  return report.playerId ? playerEventWindow(report.eventPerformance) : null;
+export function isGroupReport(report: SavedReport) {
+  return report.key === "team" || report.key === "coach";
+}
+export function reportScorecard(report: SavedReport) {
+  return report.playerId || isGroupReport(report)
+    ? playerEventWindow(report.eventPerformance)
+    : null;
 }
 
 function assignmentDifficulty(current: Point, prior: Point[]) {
@@ -52,7 +57,8 @@ export function playerScorecardCards(p: Point, prior: Point[]) {
 
 export function playerMatrices(
   data: EventPerformance,
-  { current, points }: NonNullable<ReturnType<typeof playerScorecard>>,
+  { current, points }: NonNullable<ReturnType<typeof reportScorecard>>,
+  compactSeason = false,
 ) {
   const games = current.games.flatMap((game, index) => {
     if (!game.playerStats) return [];
@@ -72,12 +78,13 @@ export function playerMatrices(
         stats: p.playerStats,
       })),
       data.playerTrendTotal,
+      compactSeason,
     ),
   ] as const;
 }
 export function playerScorecardBlocks(
   report: SavedReport,
-  window: NonNullable<ReturnType<typeof playerScorecard>>,
+  window: NonNullable<ReturnType<typeof reportScorecard>>,
   missBlocks: ReportBlock[] = [],
 ) {
   const [event, trends] = playerMatrices(report.eventPerformance!, window);

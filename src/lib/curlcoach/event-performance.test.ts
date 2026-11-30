@@ -19,7 +19,7 @@ import {
   type ReportMatrix,
 } from "./report-matrix";
 import {
-  playerScorecard,
+  reportScorecard,
   playerScorecardBlocks,
   playerScorecardCards,
 } from "./player-scorecard";
@@ -157,7 +157,7 @@ it("shows recurring same-shot pairs with pooled, observed denominators", () => {
   } as unknown as SavedReport;
   const [games, trends] = playerScorecardBlocks(
     saved,
-    playerScorecard(saved)!,
+    reportScorecard(saved)!,
   ) as ReportMatrix[];
   const pairs = (m: ReportMatrix) =>
     m.groups.find((g) => g.title.startsWith("Recurring misses"))!.rows;
@@ -243,7 +243,7 @@ it("compares a player's completed earlier events and prints assessed zeros and m
     eventPerformance: data,
     narrative: { practice: [] },
   } as unknown as SavedReport;
-  const card = playerScorecard(saved)!;
+  const card = reportScorecard(saved)!;
   expect(card.prior.map((p) => p.name)).toEqual(["first"]);
   expect(playerScorecardCards(card.current, card.prior)).toEqual([
     { label: "Shooting", value: "60.0%" },
@@ -309,7 +309,7 @@ it("compares every game and the last five events with distinct counts, genuine z
   } as unknown as SavedReport;
   const [games, events] = playerScorecardBlocks(
     saved,
-    playerScorecard(saved)!,
+    reportScorecard(saved)!,
   ).filter((b): b is ReportMatrix => b.kind === "matrix");
   expect(games.columns.map((c) => c.key)).toEqual([
     "G1",
@@ -368,7 +368,7 @@ it("compares this player's measured calls by shot count, including ungraded call
     playerId: "lead",
     eventPerformance: reportEventPerformance(current, "lead", true),
   } as SavedReport;
-  const card = playerScorecard(saved)!;
+  const card = reportScorecard(saved)!;
   expect(playerScorecardCards(card.current, card.prior)[2].value).toBe(
     "2.0/3 · Easier",
   );
@@ -383,7 +383,7 @@ it("pools the measured grades and applies the percentage ceiling once to the tot
     eventPerformance: reportEventPerformance(easy, "lead", true),
     narrative: { practice: [] },
   } as unknown as SavedReport;
-  const charts = playerScorecardBlocks(saved, playerScorecard(saved)!).filter(
+  const charts = playerScorecardBlocks(saved, reportScorecard(saved)!).filter(
     (b): b is ReportMatrix => b.kind === "matrix",
   );
   const adjusted = charts[1].groups[0].rows.find(
@@ -564,7 +564,7 @@ it("connects measured points across missing events and grounds player notes in t
       eventTrends: [],
     },
   };
-  const matrices = playerScorecardBlocks(saved, playerScorecard(saved)!).filter(
+  const matrices = playerScorecardBlocks(saved, reportScorecard(saved)!).filter(
     (b): b is ReportMatrix => b.kind === "matrix",
   );
   expect(matrices[0].narrative).toContain("guard");
@@ -602,7 +602,7 @@ it("ranks up to fifteen recurring pairs from the full list in each matrix", () =
   } as unknown as SavedReport;
   for (const matrix of playerScorecardBlocks(
     saved,
-    playerScorecard(saved)!,
+    reportScorecard(saved)!,
   ).filter((b): b is ReportMatrix => b.kind === "matrix")) {
     const rows = matrix.groups.find((group) =>
       group.title.startsWith("Recurring misses by shot"),

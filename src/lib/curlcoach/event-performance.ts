@@ -219,7 +219,7 @@ export function eventPerformance(
   events: CoachEvent[],
   playerId?: string,
   currentEventId?: string,
-  includePlayerStats = false,
+  includePeriodStats = false,
 ): EventPerformance {
   const unique = [...new Map(events.map((e) => [e.id, e])).values()];
   const ordered = unique
@@ -275,7 +275,7 @@ export function eventPerformance(
           event.games.every((g) => g.status === "completed"),
         baselineEvents: previous.length,
         ...measure(shots),
-        ...(includePlayerStats && playerId
+        ...(includePeriodStats
           ? { playerStats: playerPeriodStats(shots, byType) }
           : {}),
         ...baselineMetrics(shots, history),
@@ -298,7 +298,7 @@ export function eventPerformance(
             name: game.label,
             opponent: game.opponent,
             ...baselineMetrics(gameShots, history),
-            ...(includePlayerStats && playerId && event.id === currentEventId
+            ...(includePeriodStats && event.id === currentEventId
               ? { playerStats: playerPeriodStats(gameShots) }
               : {}),
             seasonDifficulty,
@@ -307,7 +307,7 @@ export function eventPerformance(
       };
     }),
   };
-  if (includePlayerStats && playerId) {
+  if (includePeriodStats) {
     const window = playerEventWindow(data);
     if (window) {
       const ids = new Set(window.points.map((p) => p.id));
@@ -321,7 +321,7 @@ export function eventPerformance(
 export function reportEventPerformance(
   event: CoachEvent,
   playerId?: string,
-  includePlayerStats = false,
+  includePeriodStats = false,
 ) {
   const date = eventDate(event);
   const history = (event.performanceHistory ?? []).filter((past) => {
@@ -341,7 +341,7 @@ export function reportEventPerformance(
     [...history, event],
     playerId,
     event.id,
-    includePlayerStats,
+    includePeriodStats,
   );
 }
 export function performanceEvidence(performance: EventPerformance): Evidence[] {

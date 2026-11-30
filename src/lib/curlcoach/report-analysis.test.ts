@@ -165,6 +165,7 @@ it("uses scoped charting for performance, misses, technique, and linked notes", 
       ...sample,
       playerId: "second",
       type: "Peel",
+      turn: "CCW C IO",
       deficiency: "Overcurl",
       grade: 5,
       execution: "Make",
@@ -234,11 +235,13 @@ it("uses scoped charting for performance, misses, technique, and linked notes", 
   expect(lead.missesByGame?.map((g) => g.shots.length)).toEqual([1, 0]);
   expect(lead.missesByGame?.[0].shots[0]).toMatchObject({
     type: "Draw",
+    turn: "CW S",
     outcome: "Complete miss",
     technical: ["Wide", "Soft", "Understep", "Fishtail"],
     tags: ["Light", "Overswept"],
     flag: { url: "https://www.youtube.com/watch?v=abcdefghijk&t=132s" },
   });
+  expect(lead.missesByGame?.[0].shots[0]).not.toHaveProperty("firstName");
   expect(teammate.missesByGame?.[0].shots).toEqual([
     expect.objectContaining({ type: "Peel", tags: ["Overcurl"] }),
   ]);
@@ -261,6 +264,44 @@ it("uses scoped charting for performance, misses, technique, and linked notes", 
   expect(team.analysis?.overview[0].percent).toBe(50);
   expect(team.playerComparison).toBeUndefined();
   expect(team.missesByGame?.[0].shots).toHaveLength(2);
+  expect(team.missesByGame?.[0].shots.map((s) => s.firstName)).toEqual([
+    "Alex",
+    "Blair",
+  ]);
+  const gameTable = (key: string, missesByGame: typeof lead.missesByGame) =>
+    reportContent({
+      key,
+      title: key,
+      missesByGame,
+      evidence: [],
+      limitations: [],
+      narrative: { eventStats: [], eventTrends: [] },
+    })
+      .filter((b) => b.kind === "table")
+      .find((b) => b.caption)!;
+  const teamTable = gameTable("team", team.missesByGame);
+  expect(teamTable.headers.slice(2, 5)).toEqual(["Player", "Shot", "Turn"]);
+  expect(teamTable.rows.map((r) => r.slice(2, 5))).toEqual([
+    ["Alex", "Draw", "CW"],
+    ["Blair", "Peel", "CCW"],
+  ]);
+  const playerTable = gameTable("player-1", lead.missesByGame);
+  expect(playerTable.headers).not.toContain("Player");
+  expect(playerTable.rows[0].slice(2, 4)).toEqual(["Draw", "CW"]);
+  expect(playerTable.rows[0].at(-1)).toBe("View flag");
+  expect(playerTable.lastColumnLinks).toEqual([
+    "https://www.youtube.com/watch?v=abcdefghijk&t=132s",
+  ]);
+  expect(
+    gameTable("team", [
+      {
+        game: "Game 1",
+        shots: [{ end: 1, rock: 2, type: "Draw", tags: ["Heavy"] }],
+      },
+    ]),
+  ).toMatchObject({
+    rows: [["1", "2", "—", "Draw", "—", "—", "Heavy", "—"]],
+  });
   expect(
     team.missesByGame?.[0].shots.find((s) => s.type === "Draw"),
   ).not.toHaveProperty("flag");

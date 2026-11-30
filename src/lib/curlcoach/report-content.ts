@@ -152,6 +152,7 @@ export function reportSummaryCards(report: SavedReport): {
 
 function gameMissBlocks(report: SavedReport): ReportBlock[] {
   if (!report.missesByGame?.length) return [];
+  const showPlayer = report.key === "team";
   const blocks: ReportBlock[] = [
     { kind: "heading", title: "Misses by game", startPage: false },
   ];
@@ -166,29 +167,42 @@ function gameMissBlocks(report: SavedReport): ReportBlock[] {
       continue;
     }
     const showFlags = shots.some((shot) => shot.flag);
+    const shotWidths = [12, 14, ...(showPlayer ? [18] : []), 31, 14, 22];
+    const flagWidth = showFlags ? 19 : 0;
+    const notesWidth =
+      (178 - shotWidths.reduce((sum, w) => sum + w, flagWidth)) / 2;
     blocks.push({
       kind: "table",
       caption: game,
       headers: [
         "End",
         "Rock",
+        ...(showPlayer ? ["Player"] : []),
         "Shot",
+        "Turn",
         "Outcome",
         "Miss reasons",
         "Technical",
         ...(showFlags ? ["Flag"] : []),
       ],
-      widths: showFlags
-        ? [13, 14, 32, 23, 36, 40, 20]
-        : [13, 14, 31, 24, 49, 47],
-      rows: shots.map(({ end, rock, type, outcome, tags, technical, flag }) => [
-        String(end),
-        String(rock),
-        type,
-        outcome ?? "—",
-        tags.join(", ") || "—",
-        technical?.join(", ") || "—",
-        ...(showFlags ? [flag?.url ? "View flag" : flag ? "Flagged" : ""] : []),
+      widths: [
+        ...shotWidths,
+        notesWidth + 1.5,
+        notesWidth - 1.5,
+        ...(showFlags ? [flagWidth] : []),
+      ],
+      rows: shots.map((shot) => [
+        String(shot.end),
+        String(shot.rock),
+        ...(showPlayer ? [shot.firstName || "—"] : []),
+        shot.type,
+        shot.turn?.split(" ", 1)[0] ?? "—",
+        shot.outcome ?? "—",
+        shot.tags.join(", ") || "—",
+        shot.technical?.join(", ") || "—",
+        ...(showFlags
+          ? [shot.flag?.url ? "View flag" : shot.flag ? "Flagged" : ""]
+          : []),
       ]),
       lastColumnLinks: showFlags
         ? shots.map((shot) => shot.flag?.url ?? null)

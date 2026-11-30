@@ -1,7 +1,7 @@
 import { analysisEventShots } from "./advanced-analysis";
 import { rockNumber } from "./lineup";
 import { reviewLink } from "./review";
-import { reportEventPerformance } from "./event-performance";
+import { playerEventWindow, reportEventPerformance } from "./event-performance";
 import { family, difficultyEventShots, type CoachEvent } from "./event";
 import { difficultySummary } from "./difficulty";
 import { withReportFlags } from "./flagged-shots";
@@ -109,7 +109,9 @@ export type GameMissList = {
   shots: {
     end: number;
     rock: number;
+    firstName?: string;
     type: string;
+    turn?: Shot["turn"];
     outcome?: string | null;
     tags: string[];
     technical?: string[];
@@ -119,6 +121,15 @@ export type GameMissList = {
 
 function taggedGameShots(event: CoachEvent, audience: ReportAudience) {
   return event.games.map((game, index) => {
+    const firstNames =
+      audience === "team"
+        ? new Map(
+            [...(game.roster ?? []), ...(game.state.roster ?? [])].map((p) => [
+              p.id,
+              p.name.trim().split(/\s+/, 1)[0],
+            ]),
+          )
+        : undefined;
     const shots = analysisEventShots({ ...event, games: [game] }).flatMap(
       (shot) => {
         if (shot.excluded) return [];
@@ -140,7 +151,11 @@ function taggedGameShots(event: CoachEvent, audience: ReportAudience) {
             row: {
               end: shot.end,
               rock: rockNumber(shot),
+              ...(firstNames
+                ? { firstName: firstNames.get(shot.playerId) }
+                : {}),
               type: shot.type ?? "Unspecified",
+              turn: shot.turn,
               outcome: shot.execution ? outcomeLabel(shot.execution) : null,
               tags,
               ...(observations.length
@@ -191,69 +206,80 @@ export function withReportAnalysis(
       : undefined;
   return {
     ...reports,
-    reports: reports.reports.map((saved) => ({
-      ...saved,
-      // Tabs opened before section narratives were introduced still read these legacy fields.
-      ...(saved.narrative && "eventStats" in saved.narrative
-        ? {
-            narrative: {
-              ...saved.narrative,
-              summary: {
-                text: saved.narrative.eventStats.map((f) => f.text).join(" "),
-                evidence: [
-                  ...new Set(
-                    saved.narrative.eventStats.flatMap((f) => f.evidence),
-                  ),
-                ],
-              },
-              acrossGames: saved.narrative.eventTrends,
-              withinGames: [],
-              strengths: [],
-              priorities: [],
-              practice: [],
-              review: [],
-            },
-          }
-        : {}),
-      missesByGame:
-        packet.audience !== "players" || saved.playerId
-          ? missGames.map(({ game, shots }) => ({
-              game,
-              shots: shots
-                .filter(
-                  (s) =>
-                    packet.audience !== "players" ||
-                    s.playerId === saved.playerId,
-                )
-                .map((s) => s.row),
-            }))
-          : undefined,
-      difficulty: saved.difficulty?.estimated ? undefined : saved.difficulty,
-      playerComparison,
-      ...(event.games.every((g) => g.difficultyReady) &&
-      (packet.audience !== "players" || saved.playerId)
-        ? {
-            difficulty: difficultySummary(
-              difficultyEventShots(event).filter(
-                (s) => !saved.playerId || s.playerId === saved.playerId,
-              ),
-            ),
-          }
-        : {}),
-      eventPerformance:
+    reports: reports.reports.map((saved) => {
+      const eventPerformance =
         packet.audience !== "players" || saved.playerId
           ? reportEventPerformance(
               event,
               packet.audience === "players" ? saved.playerId : undefined,
               true,
             )
-          : undefined,
-      analysis:
-        packet.audience === "players"
-          ? saved.playerId
-            ? reportAnalysis(event, saved.playerId)
-            : undefined
-          : aggregate,
-    })),
+          : undefined;
+      return {
+        ...saved,
+        // Player scorecards carry their miss breakdown in analysis and the matrices.
+        // Keep the saved copy for older reports that still render its summary.
+        misses:
+          packet.audience === "players" &&
+          saved.playerId &&
+          playerEventWindow(eventPerformance)
+            ? undefined
+            : saved.misses,
+        // Tabs opened before section narratives were introduced still read these legacy fields.
+        ...(saved.narrative && "eventStats" in saved.narrative
+          ? {
+              narrative: {
+                ...saved.narrative,
+                summary: {
+                  text: saved.narrative.eventStats.map((f) => f.text).join(" "),
+                  evidence: [
+                    ...new Set(
+                      saved.narrative.eventStats.flatMap((f) => f.evidence),
+                    ),
+                  ],
+                },
+                acrossGames: saved.narrative.eventTrends,
+                withinGames: [],
+                strengths: [],
+                priorities: [],
+                practice: [],
+                review: [],
+              },
+            }
+          : {}),
+        missesByGame:
+          packet.audience !== "players" || saved.playerId
+            ? missGames.map(({ game, shots }) => ({
+                game,
+                shots: shots
+                  .filter(
+                    (s) =>
+                      packet.audience !== "players" ||
+                      s.playerId === saved.playerId,
+                  )
+                  .map((s) => s.row),
+              }))
+            : undefined,
+        difficulty: saved.difficulty?.estimated ? undefined : saved.difficulty,
+        playerComparison,
+        ...(event.games.every((g) => g.difficultyReady) &&
+        (packet.audience !== "players" || saved.playerId)
+          ? {
+              difficulty: difficultySummary(
+                difficultyEventShots(event).filter(
+                  (s) => !saved.playerId || s.playerId === saved.playerId,
+                ),
+              ),
+            }
+          : {}),
+        eventPerformance,
+        analysis:
+          packet.audience === "players"
+            ? saved.playerId
+              ? reportAnalysis(event, saved.playerId)
+              : undefined
+            : aggregate,
+      };
+    }),
   };
 }

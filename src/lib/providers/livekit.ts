@@ -88,10 +88,11 @@ export async function issueLiveKitToken(
 /** Game-private data signaling for LAN clips. A relay token cannot carry media. */
 export function issueCoachClipRelayToken(
   gameId: string,
-  role: "coach" | "studio",
+  role: "coach" | "studio" | "replay",
+  replayActor?: string,
 ) {
   const issuedAt = Math.floor(Date.now() / 1000);
-  const expires = issuedAt + (role === "coach" ? 120 : 300);
+  const expires = issuedAt + (role === "studio" ? 300 : 120);
   return issueRoomToken(
     role === "studio" ? `studio-${gameId}` : `coach-${crypto.randomUUID()}`,
     {
@@ -103,7 +104,12 @@ export function issueCoachClipRelayToken(
         canSubscribe: false,
         canUpdateOwnMetadata: false,
       },
-      metadata: JSON.stringify({ role, gameId, expiresAt: expires * 1000 }),
+      metadata: JSON.stringify({
+        role,
+        gameId,
+        expiresAt: expires * 1000,
+        ...(role === "replay" && { replayActor }),
+      }),
     },
     expires,
     issuedAt,

@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type RefObject } from "react";
 import { useStudioSession } from "./StudioSessionContext";
 
-export function StudioShotFlagRelay({ gameId }: { gameId: string }) {
+export function useStudioShotFlagRelay(
+  gameId: string,
+  localReplayOpen: RefObject<boolean>,
+) {
   const session = useStudioSession();
   const available =
     session?.active && session.gameId === gameId && session.canCaptureCoachClip;
@@ -16,7 +19,11 @@ export function StudioShotFlagRelay({ gameId }: { gameId: string }) {
       try {
         const { serveShotFlagClips } =
           await import("@/lib/curlcoach/shot-flag-clip");
-        await serveShotFlagClips(gameId, controller.signal);
+        await serveShotFlagClips(
+          gameId,
+          controller.signal,
+          () => localReplayOpen.current,
+        );
       } catch {
         // Shot Tracker reports unavailable video when a capture is requested.
       }
@@ -27,7 +34,5 @@ export function StudioShotFlagRelay({ gameId }: { gameId: string }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [available, gameId]);
-
-  return null;
+  }, [available, gameId, localReplayOpen]);
 }

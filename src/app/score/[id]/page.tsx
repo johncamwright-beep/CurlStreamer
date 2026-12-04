@@ -1,7 +1,6 @@
 "use client";
 import { StudioTroubleshooting } from "@/components/StudioTroubleshooting";
 import { StudioReplay } from "@/components/StudioReplay";
-import { StudioShotFlagRelay } from "@/components/StudioShotFlagRelay";
 import { StudioCelebrations } from "@/components/StudioCelebrations";
 import { StudioToolsRow } from "@/components/StudioToolsRow";
 import { StudioOverlay } from "@/components/StudioOverlay";
@@ -751,7 +750,6 @@ function ScorerGame({ id }: { id: string }) {
                 >
                   <StudioProgramPreview key={id} gameId={id} embedded />
                   <div id="studio-preview-status" />
-                  <StudioShotFlagRelay gameId={id} />
                   <StudioToolsRow
                     cameraSettings={
                       <button

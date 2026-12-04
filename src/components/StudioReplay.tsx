@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { StudioOverlay } from "./StudioOverlay";
+import { useStudioShotFlagRelay } from "./StudioShotFlagRelay";
 import { studioReplayStateSchema as replayState } from "@/lib/studio-session";
 
 type Replay = z.infer<typeof replayState>;
@@ -16,6 +17,8 @@ export function StudioReplay({ gameId }: { gameId: string }) {
   const [supported, setSupported] = useState(false);
   const [state, setState] = useState<Replay | null>(null);
   const [open, setOpen] = useState(false);
+  const localReplayOpen = useRef(false);
+  useStudioShotFlagRelay(gameId, localReplayOpen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [start, setStart] = useState(0);
@@ -37,7 +40,10 @@ export function StudioReplay({ gameId }: { gameId: string }) {
       const parsed = replayState.safeParse(detail.replay);
       const next = parsed.success ? parsed.data : null;
       const onAir = !!next && next.state >= 4 && next.state <= 6;
-      if (onAir || wasPlaying.current) setOpen(false);
+      if (onAir || wasPlaying.current) {
+        localReplayOpen.current = false;
+        setOpen(false);
+      }
       wasPlaying.current = onAir;
       setState(next);
     }
@@ -102,6 +108,7 @@ export function StudioReplay({ gameId }: { gameId: string }) {
   }
   function close() {
     if (busy || !open) return;
+    localReplayOpen.current = false;
     setOpen(false);
     if (!playing) send("cancel");
   }
@@ -121,6 +128,7 @@ export function StudioReplay({ gameId }: { gameId: string }) {
         onClick={() => {
           if (playing) send("cancel");
           else {
+            localReplayOpen.current = true;
             setOpen(true);
             send("capture");
           }

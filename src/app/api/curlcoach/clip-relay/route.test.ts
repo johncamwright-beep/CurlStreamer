@@ -86,6 +86,31 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Shot Tracker clip relay", () => {
+  it("binds replay to the coach and rechecks permission to operate the game broadcast", async () => {
+    mocks.coach.mockResolvedValue({ userId, organizationId });
+    const body = { gameId, role: "replay" };
+    const response = await POST(request(body));
+    expect(response.status).toBe(200);
+    const { payload } = await jwtVerify(
+      (await response.json()).token,
+      new TextEncoder().encode(secret),
+    );
+    expect(JSON.parse(payload.metadata as string)).toMatchObject({
+      role: "replay",
+      gameId,
+      replayActor: userId,
+    });
+    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "authorize_coach_clip_relay",
+      "authorize_game_broadcast_actor",
+      "authorize_coach_clip_relay",
+      "authorize_game_broadcast_actor",
+    ]);
+    mocks.rpc
+      .mockResolvedValueOnce({ error: null })
+      .mockResolvedValueOnce({ error: { code: "42501" } });
+    expect((await POST(request(body))).status).toBe(403);
+  });
   it("issues a fresh coach identity scoped to the verified team and canonical game", async () => {
     mocks.coach.mockResolvedValue({ userId, organizationId });
     const coach = { gameId: gameId.toUpperCase(), role: "coach" };

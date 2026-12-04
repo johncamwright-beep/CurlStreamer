@@ -1,0 +1,58 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  captureCoachReplay,
+  sendCoachReplay,
+} from "@/lib/curlcoach/shot-flag-clip";
+import RecentVideoPicker from "./RecentVideoPicker";
+
+export default function CoachReplay({ gameId }: { gameId: string }) {
+  const pending = useRef<AbortController | null>(null);
+  const [sending, setSending] = useState(false);
+  const [message, setMessage] = useState("");
+  useEffect(() => () => pending.current?.abort(), []);
+  async function send(clipId: string, start: number) {
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setSending(true);
+    setMessage("Sending replay…");
+    try {
+      await sendCoachReplay(
+        gameId,
+        clipId,
+        Math.round(start * 1000),
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setMessage("Replay sent to stream.");
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setMessage(
+          error instanceof Error && error.name === "Error"
+            ? error.message
+            : "Studio didn’t confirm playback. Check the stream before loading another replay.",
+        );
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setSending(false);
+    }
+  }
+  return (
+    <section className="shot-flag-entry" aria-label="Stream replay">
+      <fieldset disabled={sending}>
+        <RecentVideoPicker
+          gameId={gameId}
+          loadClip={captureCoachReplay}
+          title="Load video"
+          doneLabel="Send to stream"
+          positionLabel="Replay start"
+          onChoose={(clip, time) => {
+            if (clip.replayId) void send(clip.replayId, time);
+          }}
+        />
+      </fieldset>
+      {message && <p role="status">{message}</p>}
+    </section>
+  );
+}

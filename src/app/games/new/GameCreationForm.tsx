@@ -225,6 +225,9 @@ export function GameCreationForm({
     editing?.config.sharedYoutubeWatchUrl ?? "",
   );
   const [youtubeNotice, setYouTubeNotice] = useState<YouTubeScheduleNotice>();
+  const [pendingYouTubeGames, setPendingYouTubeGames] = useState<
+    { id: string; message: string }[]
+  >([]);
   const [schedulingMessage, setSchedulingMessage] = useState("");
   const [error, setError] = useState("");
   const [scheduledDate, setScheduledDate] = useState(
@@ -525,7 +528,13 @@ export function GameCreationForm({
         const message = youtubeEnabled
           ? getYouTubeScheduleNotice(body.youtube)
           : undefined;
-        if (message) {
+        if (message && destination === "another") {
+          setPendingYouTubeGames((games) => [
+            ...games,
+            { id: body.game.id, message },
+          ]);
+          finishScheduling(destination, savedGameNumber);
+        } else if (message) {
           setYouTubeNotice({ id: body.game.id, destination, message });
           setBusy(false);
           saving.current = false;
@@ -595,6 +604,14 @@ export function GameCreationForm({
       <header className="setup-heading">
         <h1>{editing ? "Edit game" : "Schedule game"}</h1>
       </header>
+      {pendingYouTubeGames.map((game) => (
+        <div key={game.id} className="setup-notice" role="status">
+          <p>{game.message}</p>
+          <a className="btn-secondary" href={`/games/${game.id}/edit`}>
+            Fix saved game’s YouTube setup
+          </a>
+        </div>
+      ))}
       <form
         ref={gameForm}
         onSubmit={submit}

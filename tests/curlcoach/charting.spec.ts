@@ -173,6 +173,7 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   await expect(attempt).toHaveCount(0);
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByLabel("End", { exact: true }).fill("19");
+  await page.getByLabel("Stone", { exact: true }).selectOption("1");
   await page
     .getByRole("dialog", { name: "Change", exact: true })
     .getByRole("button", { name: "Done", exact: true })
@@ -194,14 +195,6 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   await expect(
     page.getByRole("combobox", { name: "Turn / target", exact: true }),
   ).toHaveValue("CW C IO");
-  await page.getByRole("button", { name: "Change", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "Stone", exact: true, includeHidden: true })
-    .selectOption("1");
-  await page
-    .getByRole("dialog", { name: "Change", exact: true })
-    .getByRole("button", { name: "Done", exact: true })
-    .click();
   await openEntryTab(page, "Shot");
   await page
     .getByRole("combobox", { name: "Shot type", exact: true })

@@ -15,31 +15,32 @@ export class Room {
     const gameId = '${gameId}';
     const studioId = 'studio-' + gameId;
     const coachId = 'coach-fixture';
-    this.identity = role === 'studio' ? studioId : coachId;
-    const meta = (role) => JSON.stringify({role, gameId, expiresAt: Date.now() + 120000});
-    this.remoteParticipants = new Map([[studioId, {metadata:meta('studio')}], [coachId, {metadata:meta('coach')}]]);
+    this.identity = role === 'studio' ? studioId : role === 'replay' ? 'replay-fixture' : coachId;
+    this.handlers = new Map();
+    const meta = (role) => JSON.stringify({role, gameId, expiresAt: Date.now() + 120000,...(role==='replay' && {replayActor:gameId})});
+    this.remoteParticipants = new Map([[studioId, {metadata:meta('studio')}], [coachId, {metadata:meta('coach')}],['replay-fixture',{metadata:meta('replay')}]]);
     this.bus = new BroadcastChannel('shot-flag-fixture');
     this.bus.onmessage = async ({data}) => {
       if (data.target !== this.identity) return;
-      if (data.type === 'request' && this.handler) {
+      if (data.type === 'request' && this.handlers.has(data.method)) {
         try {
-          const answer = await this.handler({callerIdentity:data.source, payload:data.payload});
+          const answer = await this.handlers.get(data.method)({callerIdentity:data.source, payload:data.payload});
           this.bus.postMessage({type:'answer', target:data.source, id:data.id, answer});
         } catch (error) {
           this.bus.postMessage({type:'answer', target:data.source, id:data.id, error:error.message});
         }
       }
     };
-    this.localParticipant = { performRpc: ({destinationIdentity,payload}) => new Promise((resolve,reject) => {
+    this.localParticipant = { performRpc: ({destinationIdentity,payload,method}) => new Promise((resolve,reject) => {
       const id = crypto.randomUUID();
       this.bus.addEventListener('message', ({data}) => {
         if (data.type === 'answer' && data.id === id) data.error ? reject(Error(data.error)) : resolve(data.answer);
       });
-      this.bus.postMessage({type:'request', target:destinationIdentity, source:this.identity, id, payload});
+      this.bus.postMessage({type:'request', target:destinationIdentity, source:this.identity, id, payload,method});
     })};
   }
   registerRpcMethod(method,handler) {
-    this.handler = handler;
+    this.handlers.set(method,handler);
     document.querySelector('output').textContent = 'Studio ready';
   }
   once(event, callback) { this.onDisconnect = callback; }
@@ -47,42 +48,58 @@ export class Room {
 }
 `;
 
-test("authorized Shot Flags receives bytes from Studio through a direct data channel", async ({
-  context,
-  page,
-}) => {
-  const source = Buffer.alloc(512 * 1024);
-  for (let i = 0; i < source.length; i++) source[i] = (i * 17) % 253;
-  const checksum = createHash("sha256").update(source).digest("hex");
-  const bundle = await build({
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    tsconfig: "tsconfig.json",
-    plugins: [
-      {
-        name: "clip-signaling-fixture",
-        setup(plugin) {
-          plugin.onResolve({ filter: /^livekit-client$/ }, () => ({
-            path: "livekit-client",
-            namespace: "clip-fixture",
-          }));
-          plugin.onLoad({ filter: /.*/, namespace: "clip-fixture" }, () => ({
-            contents: signalingFixture,
-          }));
-        },
-      },
-    ],
-    stdin: {
-      resolveDir: process.cwd(),
-      contents: `
-import { captureShotFlagClip, serveShotFlagClips } from './src/lib/curlcoach/shot-flag-clip';
+for (const replay of [false, true])
+  test(
+    replay
+      ? "coach sends the exact previewed replay to live Studio once"
+      : "authorized Shot Flags receives bytes from Studio through a direct data channel",
+    async ({ context, page }) => {
+      const source = Buffer.alloc(512 * 1024);
+      for (let i = 0; i < source.length; i++) source[i] = (i * 17) % 253;
+      const checksum = createHash("sha256").update(source).digest("hex");
+      const bundle = await build({
+        bundle: true,
+        write: false,
+        platform: "browser",
+        format: "iife",
+        tsconfig: "tsconfig.json",
+        plugins: [
+          {
+            name: "clip-signaling-fixture",
+            setup(plugin) {
+              plugin.onResolve({ filter: /^livekit-client$/ }, () => ({
+                path: "livekit-client",
+                namespace: "clip-fixture",
+              }));
+              plugin.onLoad(
+                { filter: /.*/, namespace: "clip-fixture" },
+                () => ({
+                  contents: signalingFixture,
+                }),
+              );
+            },
+          },
+        ],
+        stdin: {
+          resolveDir: process.cwd(),
+          contents: `
+import { captureShotFlagClip, captureCoachReplay, sendCoachReplay, serveShotFlagClips } from './src/lib/curlcoach/shot-flag-clip';
 const gameId = '${gameId}';
 const out = document.querySelector('output');
 const signal = AbortSignal.timeout(25000);
 if (location.pathname === '/flag-studio-fixture') {
-  window.chrome = { webview: { postMessage({type, nonce, gameId: requestedGame}) {
+  let snapshot={state:1,availableMs:15000,durationMs:0,clipId:null};
+  const status=()=>window.dispatchEvent(new CustomEvent('studio-session-status',{detail:{
+    gameId,title:'Fixture',active:true,busy:false,presentation:'live',streaming:'armed',outputActive:true,live:true,canHoldStream:true,replay:snapshot
+  }}));
+  window.chrome = { webview: { postMessage({type, nonce, gameId: requestedGame,action,clipId,startMs}) {
+    if(type==='studio-session-observe') return status();
+    if(type==='studio-replay' && requestedGame===gameId) {
+      if(action==='capture') {snapshot={state:3,availableMs:15000,durationMs:15000,clipId:'${clipId}'};status();}
+      if(action==='play') {out.textContent += ' play '+clipId+' '+startMs;}
+      window.dispatchEvent(new CustomEvent('studio-replay-result',{detail:{gameId,nonce,ok:true}}));
+      return;
+    }
     if (type !== 'studio-coach-capture' || requestedGame !== gameId) return;
     window.dispatchEvent(new CustomEvent('studio-coach-capture-result', {detail:{
       gameId, nonce, ok:true, clipId:'${clipId}', duration:15, minimum:0, capturedAt:'2026-11-11T12:00:00Z'
@@ -93,52 +110,72 @@ if (location.pathname === '/flag-studio-fixture') {
   document.querySelector('button').onclick = async () => {
     out.textContent = 'Capturing';
     try {
-      const clip = await captureShotFlagClip(gameId, signal);
+      const clip = await (${replay} ? captureCoachReplay : captureShotFlagClip)(gameId, signal);
       const sha = new Uint8Array(await crypto.subtle.digest('SHA-256', await clip.video.arrayBuffer()));
       out.textContent = clip.duration + 's ' + [...sha].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      if(clip.replayId) document.querySelector('button').onclick=async()=>{
+        try {await sendCoachReplay(gameId,clip.replayId,4250,signal);out.textContent='Confirmed';}
+        catch{out.textContent='Rejected';}
+      };
     } catch (error) { out.textContent = error.message; }
   };
 }
 `,
+        },
+      });
+      let localReads = 0;
+      const grants: unknown[] = [];
+      await context.route("**/api/curlcoach/clip-relay", (route) => {
+        const request = route.request().postDataJSON();
+        grants.push(request);
+        return route.fulfill({
+          json: { url: "wss://signal.invalid", token: request.role },
+        });
+      });
+      await context.route(
+        `**/__studio-${replay ? "replay" : "coach-clip"}/${gameId}/${clipId}`,
+        (route) => {
+          localReads++;
+          expect(new URL(route.request().frame().url()).pathname).toBe(
+            "/flag-studio-fixture",
+          );
+          return route.fulfill({
+            body: source,
+            contentType: "video/mp4",
+            headers: { "content-length": String(source.length) },
+          });
+        },
+      );
+      await context.route(/\/flag-(studio|coach)-fixture$/, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: `<button>Select Flag Start</button><output></output><script>${bundle.outputFiles[0].text}</script>`,
+        }),
+      );
+      const studio = await context.newPage();
+      await studio.goto("/flag-studio-fixture");
+      await expect(studio.locator("output")).toHaveText("Studio ready");
+      await page.goto("/flag-coach-fixture");
+      await page.getByRole("button", { name: "Select Flag Start" }).click();
+      await expect(page.locator("output")).toHaveText(`15s ${checksum}`, {
+        timeout: 20_000,
+      });
+      expect(localReads).toBe(1);
+      if (replay) {
+        await expect(studio.locator("output")).toHaveText("Studio ready");
+        await page.getByRole("button").click();
+        await expect(page.locator("output")).toHaveText("Confirmed");
+        await page.getByRole("button").click();
+        await expect(page.locator("output")).toHaveText("Rejected");
+        await expect(studio.locator("output")).toHaveText(
+          `Studio ready play ${clipId} 4250`,
+        );
+      }
+      expect(grants).toEqual([
+        { gameId, role: "studio" },
+        ...(replay
+          ? Array(3).fill({ gameId, role: "replay" })
+          : [{ gameId, role: "coach" }]),
+      ]);
     },
-  });
-  let localReads = 0;
-  const grants: unknown[] = [];
-  await context.route("**/api/curlcoach/clip-relay", (route) => {
-    const request = route.request().postDataJSON();
-    grants.push(request);
-    return route.fulfill({
-      json: { url: "wss://signal.invalid", token: request.role },
-    });
-  });
-  await context.route(`**/__studio-coach-clip/${gameId}/${clipId}`, (route) => {
-    localReads++;
-    expect(new URL(route.request().frame().url()).pathname).toBe(
-      "/flag-studio-fixture",
-    );
-    return route.fulfill({
-      body: source,
-      contentType: "video/mp4",
-      headers: { "content-length": String(source.length) },
-    });
-  });
-  await context.route(/\/flag-(studio|coach)-fixture$/, (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: `<button>Select Flag Start</button><output></output><script>${bundle.outputFiles[0].text}</script>`,
-    }),
   );
-  const studio = await context.newPage();
-  await studio.goto("/flag-studio-fixture");
-  await expect(studio.locator("output")).toHaveText("Studio ready");
-  await page.goto("/flag-coach-fixture");
-  await page.getByRole("button", { name: "Select Flag Start" }).click();
-  await expect(page.locator("output")).toHaveText(`15s ${checksum}`, {
-    timeout: 20_000,
-  });
-  expect(localReads).toBe(1);
-  expect(grants).toEqual([
-    { gameId, role: "studio" },
-    { gameId, role: "coach" },
-  ]);
-});

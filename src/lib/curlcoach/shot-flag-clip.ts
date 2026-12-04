@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { organizerAccessToken } from "@/lib/access-session";
 import { studioSessionBridge } from "@/lib/studio-session";
+import {
+  maxReplayBytes,
+  replaySelection,
+  studioCoachReplay,
+} from "./studio-coach-replay";
 
 const maxClipSize = 40 * 1024 * 1024;
 const method = "shot-flag-clip-v1";
+const playMethod = "coach-play-replay-v1";
 const localNetworkError =
   "Could not reach Studio video. Keep this game open in Studio and connect to the same Wi-Fi.";
 const timingSchema = z.object({
@@ -12,7 +18,8 @@ const timingSchema = z.object({
   minimum: z.number().nonnegative().max(125),
 });
 const clipHeaderSchema = timingSchema.extend({
-  size: z.number().int().positive().max(maxClipSize),
+  size: z.number().int().positive().max(maxReplayBytes),
+  replayId: z.uuid().optional(),
 });
 const nativeReceiptSchema = z.object({
   gameId: z.uuid(),
@@ -25,7 +32,8 @@ const nativeReceiptSchema = z.object({
   error: z.string().max(300).optional(),
 });
 const participantSchema = z.object({
-  role: z.enum(["studio", "coach"]),
+  role: z.enum(["studio", "coach", "replay"]),
+  replayActor: z.uuid().optional(),
   gameId: z.uuid(),
   expiresAt: z.number().int().positive(),
 });
@@ -33,7 +41,7 @@ const grantSchema = z.object({
   url: z.url().refine((value) => value.startsWith("wss://")),
   token: z.string().min(1).max(8192),
 });
-type Clip = z.infer<typeof timingSchema> & { video: Blob };
+type Clip = z.infer<typeof timingSchema> & { video: Blob; replayId?: string };
 
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -48,7 +56,7 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 async function signalRoom(
   gameId: string,
-  role: "studio" | "coach",
+  role: "studio" | "coach" | "replay",
   signal: AbortSignal,
 ) {
   const token =
@@ -63,6 +71,10 @@ async function signalRoom(
     cache: "no-store",
     signal,
   });
+  if (role === "replay" && response.status === 403)
+    throw Error(
+      "Replay needs Shot Tracker and broadcast access to this active game.",
+    );
   if (!response.ok) throw Error(localNetworkError);
   const { url, token: roomToken } = grantSchema.parse(await response.json());
   const { Room, RoomEvent } = await import("livekit-client");
@@ -159,7 +171,11 @@ function participantMetadata(metadata: string | undefined) {
   }
 }
 
-function receiveClip(channel: RTCDataChannel, signal: AbortSignal) {
+function receiveClip(
+  channel: RTCDataChannel,
+  signal: AbortSignal,
+  replay: boolean,
+) {
   channel.binaryType = "arraybuffer";
   return abortable(
     new Promise<Clip>((resolve, reject) => {
@@ -172,7 +188,9 @@ function receiveClip(channel: RTCDataChannel, signal: AbortSignal) {
         try {
           if (data === "unavailable")
             throw Error(
-              "Studio could not capture recent video. Try again when the cameras are ready.",
+              replay
+                ? "Replay is unavailable. Check that the broadcast is live and try loading video again."
+                : "Studio could not capture recent video. Try again when the cameras are ready.",
             );
           if (data === "done" && header && size === header.size) {
             resolve({
@@ -183,7 +201,11 @@ function receiveClip(channel: RTCDataChannel, signal: AbortSignal) {
           }
           if (!header && typeof data === "string" && data.length <= 512) {
             header = clipHeaderSchema.parse(JSON.parse(data));
-            if (header.minimum > header.duration)
+            if (
+              header.minimum > header.duration ||
+              replay !== !!header.replayId ||
+              (!replay && header.size > maxClipSize)
+            )
               throw Error(localNetworkError);
           } else if (
             header &&
@@ -209,12 +231,25 @@ export async function captureShotFlagClip(
   gameId: string,
   cancellation: AbortSignal,
 ): Promise<Clip> {
+  return captureClip(gameId, cancellation, "coach");
+}
+export async function captureCoachReplay(
+  gameId: string,
+  cancellation: AbortSignal,
+): Promise<Clip> {
+  return captureClip(gameId, cancellation, "replay");
+}
+async function captureClip(
+  gameId: string,
+  cancellation: AbortSignal,
+  role: "coach" | "replay",
+): Promise<Clip> {
   if (typeof RTCPeerConnection === "undefined")
     throw Error(
       "This browser cannot open a direct connection to Studio video.",
     );
   const signal = AbortSignal.any([cancellation, AbortSignal.timeout(75_000)]);
-  const { room } = await signalRoom(gameId, "coach", signal);
+  const { room } = await signalRoom(gameId, role, signal);
   const peer = new RTCPeerConnection({ iceServers: [] });
   try {
     const identity = `studio-${gameId}`;
@@ -224,7 +259,7 @@ export async function captureShotFlagClip(
     if (studio?.role !== "studio" || studio.gameId !== gameId)
       throw Error(localNetworkError);
     const channel = peer.createDataChannel(method);
-    const clip = receiveClip(channel, signal);
+    const clip = receiveClip(channel, signal, role === "replay");
     void clip.catch(() => undefined);
     const offer = await localDescription(peer, "offer", signal);
     const answer = await abortable(
@@ -243,6 +278,43 @@ export async function captureShotFlagClip(
     return await clip;
   } finally {
     peer.close();
+    await room.disconnect();
+  }
+}
+
+export async function sendCoachReplay(
+  gameId: string,
+  clipId: string,
+  startMs: number,
+  cancellation: AbortSignal,
+) {
+  const signal = AbortSignal.any([cancellation, AbortSignal.timeout(20000)]);
+  const { room } = await signalRoom(gameId, "replay", signal);
+  try {
+    const identity = `studio-${gameId}`;
+    const studio = participantMetadata(
+      room.remoteParticipants.get(identity)?.metadata,
+    );
+    if (studio?.role !== "studio" || studio.gameId !== gameId)
+      throw Error(localNetworkError);
+    const result = await abortable(
+      room.localParticipant.performRpc({
+        destinationIdentity: identity,
+        method: playMethod,
+        payload: JSON.stringify(replaySelection.parse({ clipId, startMs })),
+        responseTimeout: 12000,
+      }),
+      signal,
+    ).catch(() => {
+      throw Error(
+        "Studio didn’t confirm playback. Check the stream before loading another replay.",
+      );
+    });
+    if (result !== "playing")
+      throw Error(
+        "Replay changed or the broadcast is unavailable. Load video again.",
+      );
+  } finally {
     await room.disconnect();
   }
 }
@@ -312,10 +384,10 @@ async function captureNativeClip(gameId: string, signal: AbortSignal) {
 
 async function sendClip(
   channel: RTCDataChannel,
-  gameId: string,
+  capture: () => ReturnType<typeof captureNativeClip>,
   signal: AbortSignal,
 ) {
-  const { timing, bytes } = await captureNativeClip(gameId, signal);
+  const { timing, bytes } = await capture();
   channel.bufferedAmountLowThreshold = 128 * 1024;
   channel.send(JSON.stringify({ ...timing, size: bytes.byteLength }));
   for (let offset = 0; offset < bytes.byteLength; offset += 16 * 1024) {
@@ -346,20 +418,50 @@ async function sendClip(
 }
 
 /** Serve a single recent-video request at a time while its Studio game is open. */
-export async function serveShotFlagClips(gameId: string, signal: AbortSignal) {
+export async function serveShotFlagClips(
+  gameId: string,
+  signal: AbortSignal,
+  localReplayOpen = () => false,
+) {
   const { room, RoomEvent } = await signalRoom(
     gameId,
     "studio",
     AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
   );
   let activePeer: RTCPeerConnection | undefined;
+  const connection = new AbortController();
+  const lifetime = AbortSignal.any([signal, connection.signal]);
+  const replay = studioCoachReplay(gameId, lifetime, localReplayOpen);
+  room.registerRpcMethod(playMethod, async ({ callerIdentity, payload }) => {
+    const caller = participantMetadata(
+      room.remoteParticipants.get(callerIdentity)?.metadata,
+    );
+    if (
+      lifetime.aborted ||
+      caller?.role !== "replay" ||
+      caller.gameId !== gameId ||
+      !caller.replayActor ||
+      caller.expiresAt <= Date.now() ||
+      payload.length > 256
+    )
+      return "unavailable";
+    const selection = replaySelection.safeParse(JSON.parse(payload));
+    return selection.success &&
+      (await replay.play(caller.replayActor, selection.data))
+      ? "playing"
+      : "unavailable";
+  });
   room.registerRpcMethod(method, async ({ callerIdentity, payload }) => {
     const caller = participantMetadata(
       room.remoteParticipants.get(callerIdentity)?.metadata,
     );
     if (
       activePeer ||
-      caller?.role !== "coach" ||
+      !caller ||
+      !(
+        caller.role === "coach" ||
+        (caller.role === "replay" && caller.replayActor)
+      ) ||
       caller.gameId !== gameId ||
       caller.expiresAt <= Date.now()
     )
@@ -368,7 +470,7 @@ export async function serveShotFlagClips(gameId: string, signal: AbortSignal) {
     const peer = new RTCPeerConnection({ iceServers: [] });
     activePeer = peer;
     const deadline = AbortSignal.any([
-      signal,
+      lifetime,
       AbortSignal.timeout(
         Math.max(0, Math.min(75_000, caller.expiresAt - Date.now())),
       ),
@@ -395,7 +497,14 @@ export async function serveShotFlagClips(gameId: string, signal: AbortSignal) {
       channel.onclose = clean;
       const send = () => {
         if (deadline.aborted || caller.expiresAt <= Date.now()) return clean();
-        void sendClip(channel, gameId, deadline)
+        void sendClip(
+          channel,
+          () =>
+            caller.role === "replay"
+              ? replay.capture(caller.replayActor!, deadline)
+              : captureNativeClip(gameId, deadline),
+          deadline,
+        )
           .catch(() => {
             if (channel.readyState === "open") channel.send("unavailable");
           })
@@ -423,6 +532,7 @@ export async function serveShotFlagClips(gameId: string, signal: AbortSignal) {
       signal,
     );
   } finally {
+    connection.abort();
     activePeer?.close();
     await room.disconnect();
   }

@@ -60,6 +60,7 @@ import {
 } from "./SubtypeEntry";
 import EntryOverlay from "./EntryOverlay";
 import LocalFlagCapture, { type LocalFlagHandle } from "./LocalFlagCapture";
+import CoachReplay from "./CoachReplay";
 import {
   EnhancedFields,
   PositiveFeedbackEntry,
@@ -301,6 +302,7 @@ export default function CoachLab({
   const [entryTab, setEntryTab] = useState("Shot");
   const entryId = useId();
   const entryTabs = ["Shot", "Execution", "Technical", "Shot Flags"];
+  if (context?.source === "streamer") entryTabs.push("Replay");
   const [message, setStatusMessage] = useState("");
   const [messageIsError, setMessageIsError] = useState(false);
   function setMessage(value: string) {
@@ -1176,13 +1178,14 @@ export default function CoachLab({
                             onKeyDown={(event) => {
                               const next =
                                 event.key === "ArrowRight"
-                                  ? (index + 1) % 4
+                                  ? (index + 1) % entryTabs.length
                                   : event.key === "ArrowLeft"
-                                    ? (index + 3) % 4
+                                    ? (index + entryTabs.length - 1) %
+                                      entryTabs.length
                                     : event.key === "Home"
                                       ? 0
                                       : event.key === "End"
-                                        ? 3
+                                        ? entryTabs.length - 1
                                         : -1;
                               if (next < 0) return;
                               event.preventDefault();
@@ -1201,7 +1204,10 @@ export default function CoachLab({
                     )}
                     <div
                       className="tracker-quick-entry"
-                      hidden={tabbedEntry && entryTab === "Shot Flags"}
+                      hidden={
+                        tabbedEntry &&
+                        (entryTab === "Shot Flags" || entryTab === "Replay")
+                      }
                     >
                       <div className="coach-fields">
                         {" "}
@@ -1306,6 +1312,20 @@ export default function CoachLab({
                         )}
                       </div>
                     </div>
+                    {context?.source === "streamer" && (
+                      <div
+                        className="tracker-entry-notes"
+                        role="tabpanel"
+                        id={`${entryId}-Replay-panel`}
+                        aria-labelledby={`${entryId}-Replay-tab`}
+                        hidden={entryTab !== "Replay"}
+                      >
+                        <CoachReplay
+                          key={context.gameId}
+                          gameId={context.gameId}
+                        />
+                      </div>
+                    )}
                     <div
                       className="tracker-entry-notes"
                       role={tabbedEntry ? "tabpanel" : undefined}

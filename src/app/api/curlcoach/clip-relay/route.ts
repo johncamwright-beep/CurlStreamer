@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 const bodySchema = z
   .object({
     gameId: z.uuid().transform((id) => id.toLowerCase()),
-    role: z.enum(["coach", "studio"]),
+    role: z.enum(["coach", "studio", "replay"]),
   })
   .strict();
 
@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const { gameId, role } = body.data;
 
     let actor;
-    if (role === "coach") {
+    if (role !== "studio") {
       const coach = await requireCoachAccount();
       if (!coach) return denied();
       actor = {
@@ -100,15 +100,28 @@ export async function POST(request: Request) {
     const assertAuthority = async () => {
       const { error } = await admin.rpc("authorize_coach_clip_relay", {
         p_game_id: gameId,
-        p_role: role,
+        p_role: role === "replay" ? "coach" : role,
         ...actor,
       });
       if (error?.code === "42501" || error?.code === "P0402") return false;
       if (error) throw Error("Clip relay authorization failed");
+      if (role === "replay") {
+        const broadcast = await admin.rpc("authorize_game_broadcast_actor", {
+          p_game_id: gameId,
+          p_actor_user_id: actor.p_actor_user_id,
+          p_verified_organizer: false,
+        });
+        if (broadcast.error?.code === "42501") return false;
+        if (broadcast.error) throw Error("Replay authorization failed");
+      }
       return true;
     };
     if (!(await assertAuthority())) return denied();
-    const credential = await issueCoachClipRelayToken(gameId, role);
+    const credential = await issueCoachClipRelayToken(
+      gameId,
+      role,
+      actor.p_actor_user_id ?? undefined,
+    );
     // Closing the game or revoking access during signing fences the reply.
     if (!(await assertAuthority())) return denied();
     return reply(credential);

@@ -15,6 +15,13 @@ picture switch. Original source gains are restored; microphone sync is unchanged
 Return Live interrupts a replay early. Pausing/ending the stream overrides replay.
 Decoder error or playback deadline also returns live.
 
+In ShotTracker charting, open **Replay**, tap **Load video**, scrub to the
+first frame, and tap **Send to stream**. The phone uses the Shot Flags fine
+scrubber, including quarter-second adjustments. The replay runs from the
+selected point to the end of that snapshot. Load video again for newer footage.
+Keep the live game open in Studio and use the same local network on the phone.
+The signed-in coach needs ShotTracker and broadcast access for that game.
+
 ## Local implementation
 
 - The pinned OBS replay buffer shares the existing program encoders. It retains
@@ -27,7 +34,10 @@ Decoder error or playback deadline also returns live.
   from entering the next replay window. The UI shows the brief buffering period.
 - The operator preview uses a game-scoped WebView resource handler. An
   authenticated loopback endpoint serves bounded byte ranges from one cached
-  snapshot. No media or replay commands go to Supabase or YouTube APIs.
+  snapshot. For phone replay, the same fixed snapshot travels over the private
+  Shot Flags peer connection. A game-scoped LiveKit command carries the clip ID
+  and start time back to Studio. Studio checks the coach, clip and live state
+  before forwarding the existing native play command.
 - New native commands require the `program-replay-v1` package capability and
   explicit `RPV1` readiness. Older Studio builds do not expose the control.
 - Optional replay initialization failure leaves normal live output available.

@@ -74,7 +74,10 @@ test.beforeAll(async () => {
           builder.onLoad(
             { filter: /.*/, namespace: "flag-clip-fixture" },
             () => ({
-              contents: `export async function captureShotFlagClip(gameId, signal) {
+              contents: `export class ClipAccessError extends Error {}
+              export function watchCoachPreview(game,signal) {return new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));}
+              export function prepareCoachReplay() {throw Error('Unexpected rolling preview')}
+              export async function captureShotFlagClip(gameId, signal) {
               const response = await fetch('/__tracker_flag_clip.mp4', { signal });
               if (!response.ok) throw new Error('Fixture video offline');
               return { video: await response.blob(), duration: 12, minimum: 0, capturedAt: '2026-11-10T15:00:00.000Z' };
@@ -618,7 +621,6 @@ test("Replay sends the scrubbed start and leaves the current shot in place", asy
   const games = await fixture(page);
   await start(page);
   await openEntryTab(page, "Replay");
-  await page.getByRole("button", { name: "Load video", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Load video" });
   const submit = picker.getByRole("button", { name: "Send to stream" });
   await expect(submit).toBeEnabled();
@@ -632,6 +634,7 @@ test("Replay sends the scrubbed start and leaves the current shot in place", asy
     confirm();
   }
   await openEntryTab(page, "Replay");
+  await picker.getByRole("button", { name: "Close Load video" }).click();
   await expect(page.getByText("Replay sent to stream.")).toBeVisible();
   expect(requests).toEqual([
     { gameId: gameOne, clipId: "replay-fixture", startMs: 1250 },

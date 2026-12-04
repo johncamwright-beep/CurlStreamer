@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useStudioSession } from "./StudioSessionContext";
 
 export function useStudioShotFlagRelay(
@@ -8,6 +8,8 @@ export function useStudioShotFlagRelay(
   localReplayOpen: RefObject<boolean>,
 ) {
   const session = useStudioSession();
+  const addresses = useRef<readonly string[]>([]);
+  addresses.current = session?.coachReview?.addresses ?? [];
   const available =
     session?.active && session.gameId === gameId && session.canCaptureCoachClip;
 
@@ -23,6 +25,7 @@ export function useStudioShotFlagRelay(
           gameId,
           controller.signal,
           () => localReplayOpen.current,
+          () => addresses.current,
         );
       } catch {
         // Shot Tracker reports unavailable video when a capture is requested.

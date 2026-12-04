@@ -10,6 +10,7 @@ import {
 import { captureShotFlagClip } from "@/lib/curlcoach/shot-flag-clip";
 import type { StandaloneShotContext } from "@/lib/curlcoach/standalone-review";
 import RecentVideoPicker from "./RecentVideoPicker";
+import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 
 type Audience = "" | "team" | "player";
 type StartPoint = { time: number; selectedAt: string; capturedAt: string };
@@ -24,6 +25,7 @@ export default function LocalFlagCapture({
   shotContext,
   onSaved,
   ref,
+  buffer,
 }: {
   gameId: string;
   players: readonly { id: string; name: string }[];
@@ -31,6 +33,7 @@ export default function LocalFlagCapture({
   shotContext: StandaloneShotContext;
   onSaved: () => void;
   ref?: Ref<LocalFlagHandle>;
+  buffer?: PreviewBuffer;
 }) {
   const [flagging, setFlagging] = useState(false);
   const [audience, setAudience] = useState<Audience>("");
@@ -200,6 +203,7 @@ export default function LocalFlagCapture({
               title="Select Flag Start"
               doneLabel="Choose Start Point"
               preload
+              buffer={buffer}
               onChoose={(clip, time, duration) =>
                 setStart({
                   time,

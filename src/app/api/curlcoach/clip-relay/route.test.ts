@@ -100,11 +100,26 @@ describe("Shot Tracker clip relay", () => {
       gameId,
       replayActor: userId,
     });
-    expect(mocks.rpc.mock.calls.map(([name]) => name)).toEqual([
-      "authorize_coach_clip_relay",
-      "authorize_game_broadcast_actor",
-      "authorize_coach_clip_relay",
-      "authorize_game_broadcast_actor",
+    for (const [name] of mocks.rpc.mock.calls)
+      expect(name).toBe("authorize_coach_clip_relay");
+    const checks = mocks.rpc.mock.calls.map(([, args]) => args);
+    const coachCheck = {
+      p_game_id: gameId,
+      p_role: "coach",
+      p_actor_user_id: userId,
+      p_verified_organizer: false,
+      p_organization_id: organizationId,
+    };
+    const operatorCheck = {
+      ...coachCheck,
+      p_role: "studio",
+      p_organization_id: null,
+    };
+    expect(checks).toEqual([
+      coachCheck,
+      operatorCheck,
+      coachCheck,
+      operatorCheck,
     ]);
     mocks.rpc
       .mockResolvedValueOnce({ error: null })

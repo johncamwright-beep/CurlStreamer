@@ -106,12 +106,20 @@ export async function POST(request: Request) {
       if (error?.code === "42501" || error?.code === "P0402") return false;
       if (error) throw Error("Clip relay authorization failed");
       if (role === "replay") {
-        const broadcast = await admin.rpc("authorize_game_broadcast_actor", {
+        // The broadcast helper is private to SQL. This service-role RPC checks
+        // the same operator authority using the verified account.
+        const broadcast = await admin.rpc("authorize_coach_clip_relay", {
           p_game_id: gameId,
+          p_role: "studio",
           p_actor_user_id: actor.p_actor_user_id,
           p_verified_organizer: false,
+          p_organization_id: null,
         });
-        if (broadcast.error?.code === "42501") return false;
+        if (
+          broadcast.error?.code === "42501" ||
+          broadcast.error?.code === "P0402"
+        )
+          return false;
         if (broadcast.error) throw Error("Replay authorization failed");
       }
       return true;

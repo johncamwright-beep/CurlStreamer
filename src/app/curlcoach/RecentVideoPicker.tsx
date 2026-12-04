@@ -2,6 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { captureShotFlagClip } from "@/lib/curlcoach/shot-flag-clip";
+import {
+  ClipAccessError,
+  prepareCoachReplay,
+} from "@/lib/curlcoach/shot-flag-clip";
+import type {
+  PreviewBuffer,
+  PreviewFrame,
+} from "@/lib/curlcoach/rolling-preview";
+import BufferedScrubber from "./BufferedScrubber";
 import EntryOverlay from "./EntryOverlay";
 import FlagScrubSlider, { flagNudgeSeconds } from "./FlagScrubSlider";
 
@@ -17,7 +26,7 @@ type FirstFrame = {
 const captureTimeoutMs = 75_000;
 const firstSeekTimeoutMs = 1_500;
 const fineScrubSeconds = 20;
-const videoError = "Video could not play. Reload recent video to try again.";
+const videoError = "Video could not play. Try loading recent video again.";
 
 export default function RecentVideoPicker({
   gameId,
@@ -26,6 +35,9 @@ export default function RecentVideoPicker({
   doneLabel,
   positionLabel = "Shot start",
   preload = false,
+  autoOpen = false,
+  buffer,
+  replay = false,
   onChoose,
 }: {
   gameId: string;
@@ -34,8 +46,25 @@ export default function RecentVideoPicker({
   doneLabel: string;
   positionLabel?: string;
   preload?: boolean;
-  onChoose: (clip: Clip, time: number, duration: number) => void;
+  autoOpen?: boolean;
+  buffer?: PreviewBuffer;
+  replay?: boolean;
+  onChoose: (
+    clip: Pick<Clip, "capturedAt" | "replayId">,
+    time: number,
+    duration: number,
+  ) => void;
 }) {
+  const [frozen, setFrozen] = useState<{
+    frames: PreviewFrame[];
+    capturedAt: string;
+    duration: number;
+    replayId?: string;
+  } | null>(null);
+  const [decodedAt, setDecodedAt] = useState<number | null>(null);
+  const [stage, setStage] = useState("");
+  const frozenSelection = useRef<number | null>(null);
+  const snapshotNumber = useRef(0);
   const [clip, setClip] = useState<Clip | null>(null);
   const [time, setTime] = useState(0);
   const [seekWindow, setSeekWindow] = useState<SeekWindow | null>(null);
@@ -205,11 +234,10 @@ export default function RecentVideoPicker({
     captureRequest.current = controller;
     setLoading("loading");
     setClipError("");
-    clearClip();
+    setStage("");
     const deadline = window.setTimeout(() => {
       if (captureRequest.current !== controller) return;
       cancelCapture();
-      clearClip();
       setClipError("Recent video took too long to load.");
     }, captureTimeoutMs);
     controller.signal.addEventListener(
@@ -218,17 +246,87 @@ export default function RecentVideoPicker({
       { once: true },
     );
     try {
+      if (buffer?.fresh()) {
+        const frames = buffer.snapshot();
+        try {
+          let available = frames;
+          let at = frames[frames.length - 1].at;
+          let duration = (at - frames[0].at) / 1000;
+          let replayId: string | undefined;
+          if (replay) {
+            const recent = frames.filter((frame) => frame.at >= at - 59500);
+            clearClip();
+            setDecodedAt(null);
+            frozenSelection.current = null;
+            snapshotNumber.current++;
+            setFrozen({
+              frames: recent,
+              capturedAt: new Date(at).toISOString(),
+              duration,
+            });
+            setStage("Preparing full-quality replay in Studio…");
+            const prepared = await prepareCoachReplay(
+              gameId,
+              AbortSignal.any([controller.signal, AbortSignal.timeout(26000)]),
+            );
+            at = Date.parse(prepared.capturedAt);
+            duration = prepared.duration;
+            replayId = prepared.replayId;
+            const first = at - (duration - prepared.minimum) * 1000;
+            available = frames.filter(
+              (frame) => frame.at >= first && frame.at <= at - 250,
+            );
+          }
+          controller.signal.throwIfAborted();
+          if (available.length >= 2) {
+            if (!replay) {
+              clearClip();
+              setDecodedAt(null);
+              frozenSelection.current = null;
+              snapshotNumber.current++;
+            }
+            setFrozen({
+              frames: available,
+              capturedAt: new Date(at).toISOString(),
+              duration,
+              replayId,
+            });
+            return;
+          }
+        } catch (error) {
+          if (!controller.signal.aborted)
+            setClipError(
+              error instanceof Error
+                ? error.message
+                : "Studio could not prepare the replay.",
+            );
+          return;
+        }
+      }
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const captured = await loadClip(gameId, controller.signal);
+          const captured = await loadClip(
+            gameId,
+            controller.signal,
+            (message) => {
+              if (!controller.signal.aborted) setStage(message);
+            },
+          );
           controller.signal.throwIfAborted();
+          clearClip();
+          setFrozen(null);
           showClip(captured);
           return;
         } catch (error) {
           if (controller.signal.aborted) return;
-          clearClip();
-          if (attempt === 0) setLoading("retrying");
-          else
+          if (error instanceof ClipAccessError) {
+            setClipError(error.message);
+            return;
+          }
+          if (attempt === 0) {
+            setStage("");
+            setLoading("retrying");
+          } else
             setClipError(
               error instanceof Error
                 ? error.message
@@ -256,6 +354,7 @@ export default function RecentVideoPicker({
     cancelCapture();
     video.current?.pause();
     if (selectedClipUrl.current !== clipUrl.current) clearClip();
+    if (!preload || frozenSelection.current === null) setFrozen(null);
   }
 
   function failVideo(element: HTMLVideoElement) {
@@ -265,6 +364,23 @@ export default function RecentVideoPicker({
   }
 
   function chooseStart() {
+    if (frozen) {
+      if (
+        decodedAt === null ||
+        loading ||
+        (replay && clipError) ||
+        (replay && !frozen.replayId) ||
+        !frozen.frames.some((frame) => frame.at === decodedAt)
+      )
+        return false;
+      frozenSelection.current = decodedAt;
+      onChoose(
+        frozen,
+        frozen.duration - (Date.parse(frozen.capturedAt) - decodedAt) / 1000,
+        frozen.duration,
+      );
+      return;
+    }
     const element = video.current;
     if (
       !clip ||
@@ -291,29 +407,29 @@ export default function RecentVideoPicker({
     onChoose(clip, selected, seekWindow.duration);
   }
   useEffect(() => {
-    if (preload) void capture();
+    if (preload && !buffer) void capture();
     return () => {
       captureRequest.current?.abort();
       captureRequest.current = null;
     };
     // The picker is keyed by game and mounts when the coach enables flagging.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameId, preload]);
+  }, [gameId, preload, buffer]);
   return (
     <EntryOverlay
       title={title}
+      autoOpen={autoOpen}
       doneLabel={doneLabel}
       doneDisabled={
         !!loading ||
-        startingVideo ||
-        !seekWindow ||
-        !settled ||
-        playing ||
-        !!clipError
+        (frozen
+          ? decodedAt === null
+          : startingVideo || !seekWindow || !settled || playing) ||
+        (replay && !!clipError)
       }
       onOpen={() => {
         setPickerOpen(true);
-        if (!clip && (!preload || !clipError)) void capture();
+        if (!clip && !frozen) void capture();
         else if (
           chosen.current !== null &&
           clip &&
@@ -326,9 +442,10 @@ export default function RecentVideoPicker({
     >
       {loading && (
         <p role="status">
-          {loading === "loading"
-            ? "Loading recent video…"
-            : "Retrying recent video…"}
+          {stage ||
+            (loading === "loading"
+              ? "Loading recent video…"
+              : "Retrying recent video…")}
         </p>
       )}
       {startingVideo && !loading && <p role="status">Opening recent video…</p>}
@@ -351,7 +468,20 @@ export default function RecentVideoPicker({
         </button>
       )}
       {clipError && <p role="alert">{clipError}</p>}
-      {clip && !clipError && (
+      {pickerOpen && frozen && (
+        <BufferedScrubber
+          key={snapshotNumber.current}
+          frames={frozen.frames}
+          label={positionLabel}
+          initial={
+            frozenSelection.current === null
+              ? undefined
+              : frozenSelection.current / 1000
+          }
+          onFrame={setDecodedAt}
+        />
+      )}
+      {clip && (
         <>
           <video
             key={clip.url}
@@ -475,7 +605,7 @@ export default function RecentVideoPicker({
         </>
       )}
       <button type="button" disabled={!!loading} onClick={() => void capture()}>
-        Reload recent video
+        {clipError ? "Retry recent video" : "Refresh recent video"}
       </button>
     </EntryOverlay>
   );

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { setProgramPicture } from "@/lib/curlcoach/rolling-preview";
 
 // Match the native preview's every-other-frame sample of the 30 fps output.
 const PREVIEW_INTERVAL_MS = 1000 / 15;
@@ -62,6 +63,7 @@ export function StudioProgramPreview({
         pending = null;
         clearTimeout(watchdog);
         if (loaded) {
+          if (embedded) setProgramPicture(gameId, currentImages[slot]);
           hasPicture = true;
           setVisible(slot);
           setReconnecting(false);
@@ -94,12 +96,13 @@ export function StudioProgramPreview({
     requestFrame(0);
     return () => {
       active = false;
+      if (embedded) setProgramPicture(gameId, null);
       pending = null;
       clearTimeout(next);
       clearTimeout(watchdog);
       for (const image of currentImages) image?.removeAttribute("src");
     };
-  }, [gameId]);
+  }, [gameId, embedded]);
   return (
     <section
       aria-label="Studio program preview"

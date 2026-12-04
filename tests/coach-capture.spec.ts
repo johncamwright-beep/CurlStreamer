@@ -46,7 +46,9 @@ async function captureFixture(
           builder.onLoad(
             { filter: /^shot-flag-clip$/, namespace: "fixture" },
             () => ({
-              contents: `export async function captureShotFlagClip(gameId, signal) {
+              contents: `export class ClipAccessError extends Error {}
+              export function prepareCoachReplay() {throw Error('Unexpected replay')}
+              export async function captureShotFlagClip(gameId, signal) {
           const response = await fetch('/fixture-clip', { signal });
           return { video: await response.blob(), duration: ${clipDuration}, minimum: 0, capturedAt: "${capturedAt}" };
         }`,
@@ -416,7 +418,7 @@ test("reload requests a fresh clip from a working picker and keeps the flag note
 
   await select.click();
   await expect(video).toHaveAttribute("src", first!);
-  await picker.getByRole("button", { name: "Reload recent video" }).click();
+  await picker.getByRole("button", { name: "Refresh recent video" }).click();
   await expect(choose).toBeEnabled();
   await expect(video).not.toHaveAttribute("src", first!);
   expect(mediaRequests()).toBe(2);
@@ -469,10 +471,15 @@ test("a browser that blocks autoplay can load the same clip with a tap", async (
 test("an invalid clip waits for an explicit reload before transferring again", async ({
   page,
 }) => {
+  let opened!: () => void;
+  const visible = new Promise<void>((resolve) => {
+    opened = resolve;
+  });
   const { mediaRequests } = await captureFixture(
     page,
     async (route, attempt) => {
       if (attempt !== 1) return false;
+      await visible;
       await route.fulfill({ body: "corrupt video", contentType: "video/mp4" });
       return true;
     },
@@ -481,10 +488,11 @@ test("an invalid clip waits for an explicit reload before transferring again", a
   await page.getByLabel("Flag audience").selectOption("team");
   const { select, picker, choose } = startPicker(page);
   await select.click();
+  opened();
   await expect(picker.getByRole("alert")).toContainText("Video could not play");
   await expect(choose).toBeDisabled();
   expect(mediaRequests()).toBe(1);
-  await picker.getByRole("button", { name: "Reload recent video" }).click();
+  await picker.getByRole("button", { name: "Retry recent video" }).click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
 });
@@ -553,7 +561,7 @@ test("a transfer timeout offers reload without starting another long transfer", 
   );
   finishTransfer();
   expect(mediaRequests()).toBe(1);
-  await picker.getByRole("button", { name: "Reload recent video" }).click();
+  await picker.getByRole("button", { name: "Retry recent video" }).click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
 });

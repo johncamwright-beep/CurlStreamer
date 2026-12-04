@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /** Stays inside the entry form: closing a panel never unmounts its draft controls. */
 export default function EntryOverlay({
@@ -9,6 +9,7 @@ export default function EntryOverlay({
   children,
   className = "",
   inline = false,
+  autoOpen = false,
   onOpen,
   onDone,
   onClose,
@@ -20,6 +21,7 @@ export default function EntryOverlay({
   children: ReactNode;
   className?: string;
   inline?: boolean;
+  autoOpen?: boolean;
   onOpen?: () => void;
   onDone?: () => void | false;
   onClose?: () => void;
@@ -30,6 +32,9 @@ export default function EntryOverlay({
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (autoOpen && !dialog.current?.open) trigger.current?.click();
+  }, [autoOpen]);
   function close() {
     dialog.current?.close();
   }

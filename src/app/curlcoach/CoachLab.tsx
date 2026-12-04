@@ -61,6 +61,7 @@ import {
 import EntryOverlay from "./EntryOverlay";
 import LocalFlagCapture, { type LocalFlagHandle } from "./LocalFlagCapture";
 import CoachReplay from "./CoachReplay";
+import { useCoachVideo } from "./useCoachVideo";
 import {
   EnhancedFields,
   PositiveFeedbackEntry,
@@ -142,6 +143,11 @@ export default function CoachLab({
   };
 }) {
   const [open, setOpen] = useState(unlocked);
+  const videoGame =
+    open && context?.source === "streamer" && !context.readOnlyReason
+      ? context.gameId
+      : undefined;
+  const coachVideo = useCoachVideo(videoGame);
   const [state, setState] = useState<State | null>(
     context?.initialState ?? null,
   );
@@ -1202,6 +1208,11 @@ export default function CoachLab({
                         ))}
                       </div>
                     )}
+                    {videoGame && (
+                      <small aria-label="Studio video status">
+                        {coachVideo.state}
+                      </small>
+                    )}
                     <div
                       className="tracker-quick-entry"
                       hidden={
@@ -1321,6 +1332,8 @@ export default function CoachLab({
                         hidden={entryTab !== "Replay"}
                       >
                         <CoachReplay
+                          active={entryTab === "Replay"}
+                          buffer={coachVideo.buffer}
                           key={context.gameId}
                           gameId={context.gameId}
                         />
@@ -1338,6 +1351,7 @@ export default function CoachLab({
                       {context?.source === "streamer" && (
                         <>
                           <LocalFlagCapture
+                            buffer={coachVideo.buffer}
                             key={`${metrics.scopeKey}:${context.gameId}:${shotKey}`}
                             ref={videoFlag}
                             gameId={context.gameId}

@@ -48,11 +48,14 @@ export class Room {
 }
 `;
 
-for (const replay of [false, true])
+for (const mode of ["flag", "replay", "rolling"] as const) {
+  const replay = mode === "replay";
   test(
-    replay
-      ? "coach sends the exact previewed replay to live Studio once"
-      : "authorized Shot Flags receives bytes from Studio through a direct data channel",
+    mode === "rolling"
+      ? "phone freezes playable rolling frames for flags and sends native replay without downloading it"
+      : replay
+        ? "coach sends the exact previewed replay to live Studio once"
+        : "authorized Shot Flags receives bytes from Studio through a direct data channel",
     async ({ context, page }) => {
       const source = Buffer.alloc(512 * 1024);
       for (let i = 0; i < source.length; i++) source[i] = (i * 17) % 253;
@@ -61,6 +64,8 @@ for (const replay of [false, true])
         bundle: true,
         write: false,
         platform: "browser",
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
         format: "iife",
         tsconfig: "tsconfig.json",
         plugins: [
@@ -82,12 +87,25 @@ for (const replay of [false, true])
         ],
         stdin: {
           resolveDir: process.cwd(),
+          loader: "tsx",
           contents: `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {useCoachVideo} from './src/app/curlcoach/useCoachVideo';
+import RecentVideoPicker from './src/app/curlcoach/RecentVideoPicker';
+import {setProgramPicture} from './src/lib/curlcoach/rolling-preview';
 import { captureShotFlagClip, captureCoachReplay, sendCoachReplay, serveShotFlagClips } from './src/lib/curlcoach/shot-flag-clip';
 const gameId = '${gameId}';
 const out = document.querySelector('output');
 const signal = AbortSignal.timeout(25000);
 if (location.pathname === '/flag-studio-fixture') {
+  if (${mode === "rolling"}) {
+    const camera = new Image();
+    const canvas=document.createElement('canvas');
+    canvas.width=32; canvas.height=18;
+    camera.src=canvas.toDataURL();
+    camera.onload=()=>setInterval(()=>setProgramPicture(gameId,camera),100);
+  }
   let snapshot={state:1,availableMs:15000,durationMs:0,clipId:null};
   const status=()=>window.dispatchEvent(new CustomEvent('studio-session-status',{detail:{
     gameId,title:'Fixture',active:true,busy:false,presentation:'live',streaming:'armed',outputActive:true,live:true,canHoldStream:true,replay:snapshot
@@ -106,6 +124,13 @@ if (location.pathname === '/flag-studio-fixture') {
     }}));
   }}};
   serveShotFlagClips(gameId, signal).catch((error) => out.textContent = error.message);
+} else if (${mode === "rolling"}) {
+  function Chart() {
+    const {state,buffer}=useCoachVideo(gameId);
+    return <><span>{state}</span><RecentVideoPicker gameId={gameId} buffer={buffer} loadClip={captureShotFlagClip} title="Flag" doneLabel="Choose Start Point" onChoose={(_,time)=>out.textContent='Flag selected'}/>
+    <RecentVideoPicker gameId={gameId} buffer={buffer} replay loadClip={captureCoachReplay} title="Replay" doneLabel="Send to stream" onChoose={async(clip,time)=>{await sendCoachReplay(gameId,clip.replayId,Math.round(time*1000),signal);out.textContent='Replay sent';}}/></>;
+  }
+  createRoot(document.querySelector('main')).render(<Chart/>);
 } else {
   document.querySelector('button').onclick = async () => {
     out.textContent = 'Capturing';
@@ -149,13 +174,55 @@ if (location.pathname === '/flag-studio-fixture') {
       await context.route(/\/flag-(studio|coach)-fixture$/, (route) =>
         route.fulfill({
           contentType: "text/html",
-          body: `<button>Select Flag Start</button><output></output><script>${bundle.outputFiles[0].text}</script>`,
+          body: `<button>Select Flag Start</button><output></output><main></main><script>${bundle.outputFiles[0].text}</script>`,
         }),
       );
       const studio = await context.newPage();
       await studio.goto("/flag-studio-fixture");
       await expect(studio.locator("output")).toHaveText("Studio ready");
       await page.goto("/flag-coach-fixture");
+      if (mode === "rolling") {
+        await expect(page.getByText("Video ready")).toBeVisible({
+          timeout: 15000,
+        });
+        await page.getByRole("button", { name: "Flag", exact: true }).click();
+        const picker = page.getByRole("dialog", { name: "Flag" });
+        const choose = picker.getByRole("button", {
+          name: "Choose Start Point",
+        });
+        await expect(choose).toBeEnabled();
+        const slider = picker.getByRole("slider");
+        const firstWindow = await slider.getAttribute("max");
+        await picker
+          .getByRole("button", { name: "−0.25 s", exact: true })
+          .click();
+        await expect(choose).toBeEnabled();
+        await expect(slider).toHaveAttribute("max", firstWindow!);
+        await expect(async () => {
+          await picker
+            .getByRole("button", { name: "Refresh recent video" })
+            .click();
+          await expect(slider).not.toHaveAttribute("max", firstWindow!, {
+            timeout: 600,
+          });
+        }).toPass();
+        await choose.click();
+        await expect(page.locator("output")).toHaveText("Flag selected");
+        await page.getByRole("button", { name: "Replay", exact: true }).click();
+        const send = page.getByRole("button", { name: "Send to stream" });
+        await expect(send).toBeEnabled();
+        await expect(studio.locator("output")).toHaveText("Studio ready");
+        await send.click();
+        await expect(page.locator("output")).toHaveText("Replay sent");
+        expect(localReads).toBe(0);
+        expect(grants).toEqual(
+          ["studio", "coach", "replay", "replay"].map((role) => ({
+            gameId,
+            role,
+          })),
+        );
+        return;
+      }
       await page.getByRole("button", { name: "Select Flag Start" }).click();
       await expect(page.locator("output")).toHaveText(`15s ${checksum}`, {
         timeout: 20_000,
@@ -179,3 +246,4 @@ if (location.pathname === '/flag-studio-fixture') {
       ]);
     },
   );
+}

@@ -1,3 +1,4 @@
+import { flagDetailsSchema } from "./flag-details";
 import { z } from "zod";
 import { videoReviewSchema } from "./review";
 
@@ -79,6 +80,7 @@ export const shotSchema = z
     note: z.string().trim().max(1000),
     flagged: z.boolean().optional(),
     flagAudience: z.enum(["player", "team"]).optional(),
+    flagDetails: flagDetailsSchema.optional(),
     flaggedAt: z.string().datetime().optional(),
     videoReview: videoReviewSchema.optional(),
   })

@@ -490,6 +490,9 @@ function WorkspaceContent({
       : undefined;
   const coachVideo = useCoachVideo(videoGame);
   const videoStatusId = useId();
+  const [gameActionsHost, setGameActionsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
   const seasonOptions = data?.seasons?.length
     ? data.seasons
     : data
@@ -863,7 +866,8 @@ function WorkspaceContent({
     </a>
   ));
   const gamePicker = (
-    <EntryOverlay title="Change game">
+    <details className="charting-game-picker">
+      <summary>Change game</summary>
       <div className="coach-entry-grid">
         <label>
           Event
@@ -909,7 +913,17 @@ function WorkspaceContent({
           </select>
         </label>
       </div>
-    </EntryOverlay>
+    </details>
+  );
+  const refreshButton = (
+    <button
+      aria-label="Refresh event"
+      title="Refresh event"
+      disabled={busy}
+      onClick={() => void refresh()}
+    >
+      <span aria-hidden="true">↻</span>
+    </button>
   );
   return (
     <div className="coach-workspace">
@@ -1002,16 +1016,31 @@ function WorkspaceContent({
               </a>
             )}
           </div>
-          {open && (
-            <button
-              aria-label="Refresh event"
-              title="Refresh event"
-              disabled={busy}
-              onClick={() => void refresh()}
-            >
-              <span aria-hidden="true">↻</span>
-            </button>
-          )}
+          {open &&
+            (view === "Charting" ? (
+              <div className="charting-header-actions">
+                <EntryOverlay
+                  title="Game info"
+                  key={`${source}:${event?.id}:${game?.id}`}
+                >
+                  {game && event && (
+                    <div className="charting-game-details">
+                      <strong>
+                        {game.teamName} vs {game.opponent}
+                      </strong>
+                      <p>
+                        {event.name} · {game.label}
+                      </p>
+                    </div>
+                  )}
+                  {gamePicker}
+                  <div ref={setGameActionsHost} />
+                </EntryOverlay>
+                {refreshButton}
+              </div>
+            ) : (
+              refreshButton
+            ))}
           {open && view !== "Charting" && (
             <div className="event-selectors event-filter-bar">
               {mode === "lab" && (
@@ -1326,7 +1355,6 @@ function WorkspaceContent({
         ) : !event || (eventId && event.id !== eventId) ? (
           <section className="event-card" hidden={view === "Event reports"}>
             <h2>{error ? "Event data is unavailable" : "Loading event…"}</h2>
-            {view === "Charting" && data && gamePicker}
             {error && (
               <>
                 <p>{error}</p>
@@ -1369,7 +1397,7 @@ function WorkspaceContent({
                 <CoachLab
                   key={`${source}:${event.id}:${game.id}`}
                   unlocked
-                  gamePicker={gamePicker}
+                  gameActionsHost={gameActionsHost}
                   videoBuffer={coachVideo.buffer}
                   resume={drafts.current.get(
                     resumeId({ source, eventId: event.id, gameId: game.id }),
@@ -1380,7 +1408,6 @@ function WorkspaceContent({
                   }
                   context={{
                     source,
-                    label: `${game.label} · ${game.teamName} vs ${game.opponent}`,
                     eventId: event.id,
                     gameId: game.id,
                     readOnlyReason,
@@ -1406,7 +1433,6 @@ function WorkspaceContent({
                   ) : (
                     <p>No games in this event.</p>
                   )}
-                  {gamePicker}
                 </section>
               )}
             </div>

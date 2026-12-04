@@ -1,4 +1,7 @@
 "use client";
+import { createPortal } from "react-dom";
+import { changeObservation } from "@/lib/curlcoach/result-entry";
+import ShotFlagControls from "./ShotFlagControls";
 import {
   difficultyRecords,
   withDifficulty,
@@ -64,7 +67,6 @@ import CoachReplay from "./CoachReplay";
 import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 import {
   EnhancedFields,
-  PositiveFeedbackEntry,
   GameContext,
   useEnhancedGame,
   useMetrics,
@@ -107,7 +109,7 @@ function inferredDraft(
 }
 export default function CoachLab({
   unlocked,
-  gamePicker,
+  gameActionsHost,
   videoBuffer,
   context,
   resume,
@@ -115,7 +117,7 @@ export default function CoachLab({
   onTrackingProgress,
 }: {
   unlocked: boolean;
-  gamePicker?: ReactNode;
+  gameActionsHost?: HTMLDivElement | null;
   videoBuffer: PreviewBuffer;
   resume?: { draft: Shot; editing: string | null; current?: Shot };
   onResume?: (value: {
@@ -131,7 +133,6 @@ export default function CoachLab({
   }) => void;
   context?: {
     source: "sample" | "streamer";
-    label?: string;
     eventId: string;
     gameId: string;
     readOnlyReason?: string | null;
@@ -294,14 +295,6 @@ export default function CoachLab({
     entry.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
   const tabbedEntry = true;
-  const [mobileEntry, setMobileEntry] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 600px)");
-    const update = () => setMobileEntry(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
   const [entryTab, setEntryTab] = useState("Shot");
   const entryId = useId();
   const entryTabs = ["Shot", "Execution", "Technical", "Shot Flags"];
@@ -751,16 +744,20 @@ export default function CoachLab({
       {context && (
         <button
           disabled={busy || closed || !rosterReady}
-          onClick={() => setLineupOpen(true)}
+          onClick={(event) => {
+            event.currentTarget.closest("dialog")?.close();
+            setLineupOpen(true);
+          }}
         >
           Edit lineup
         </button>
       )}
       <button
         disabled={busy || !recentShots.length}
-        onClick={() => {
+        onClick={(event) => {
           const shot = recentShots[0];
           if (!shot) return;
+          event.currentTarget.closest("dialog")?.close();
           const { id, ...value } = shot;
           setDraft(value);
           setEditing(id);
@@ -796,7 +793,9 @@ export default function CoachLab({
             <button
               disabled={busy || closed}
               onClick={(event) => {
-                event.currentTarget.closest("dialog")?.close();
+                const dialog = event.currentTarget.closest("dialog");
+                dialog?.close();
+                dialog?.parentElement?.closest("dialog")?.close();
                 const { id, ...value } = shot;
                 setEditing(id);
                 setDraft(value);
@@ -844,12 +843,24 @@ export default function CoachLab({
           aria-label="Finish private coaching session"
           title="Finish private coaching session"
           disabled={busy}
-          onClick={() => void lifecycle("finish")}
+          onClick={(event) => {
+            event.currentTarget.closest("dialog")?.close();
+            void lifecycle("finish");
+          }}
         >
           Finish
         </button>
       )}
     </>
+  );
+  const gameActions = context && !closed && started && (
+    <div
+      className="coach-session-actions"
+      role="group"
+      aria-label="Game actions"
+    >
+      {sessionActions}
+    </div>
   );
   function entryGroup(title: string, children: ReactNode) {
     return (
@@ -927,23 +938,9 @@ export default function CoachLab({
       {!context && (
         <div className="coach-session-actions">{sessionActions}</div>
       )}
-      {context && (
-        <header className="coach-panel">
-          <h2>{context.label ?? "Selected game"}</h2>
-          <EntryOverlay title="Game controls" inline={!mobileEntry}>
-            {gamePicker}
-            {!closed && started && (
-              <div
-                className="coach-session-actions"
-                role="group"
-                aria-label="Game actions"
-              >
-                {sessionActions}
-              </div>
-            )}
-          </EntryOverlay>
-        </header>
-      )}
+      {gameActionsHost
+        ? createPortal(gameActions, gameActionsHost)
+        : gameActionsHost === undefined && gameActions}
       {!open ? (
         <form action={unlock} className="coach-panel">
           <h2>Unlock your local session</h2>
@@ -1303,14 +1300,6 @@ export default function CoachLab({
                             {choose("line", "Line", lines)}
                             {choose("release", "Release", releases)}
                             {choose("technical", "Technical", technicals)}
-                            {!!context &&
-                              metrics.ready &&
-                              enhancedData.ready && (
-                                <PositiveFeedbackEntry
-                                  value={enhanced}
-                                  onChange={changeEnhanced}
-                                />
-                              )}
                           </>,
                         )}
                       </div>
@@ -1396,74 +1385,81 @@ export default function CoachLab({
                           </label>
                         </div>
                         {context?.source !== "streamer" && (
-                          <label>
-                            Flag shot for review
-                            <select
-                              value={
-                                (draft.flagged ?? !!draft.review) ? "yes" : "no"
-                              }
-                              onChange={(e) =>
-                                setDraft({
-                                  ...draft,
-                                  flagged: e.target.value === "yes",
-                                  flagAudience:
-                                    e.target.value === "yes"
-                                      ? "player"
-                                      : undefined,
-                                  flaggedAt:
-                                    e.target.value === "yes"
-                                      ? new Date().toISOString()
-                                      : draft.flaggedAt,
-                                })
-                              }
-                            >
-                              <option value="no">No</option>
-                              <option value="yes">Yes</option>
-                            </select>
-                          </label>
+                          <ShotFlagControls
+                            enabled={draft.flagged ?? !!draft.review}
+                            audience={draft.flagAudience ?? "player"}
+                            playerName={
+                              players.find(
+                                (player) => player.id === draft.playerId,
+                              )?.name ?? draft.position
+                            }
+                            details={draft.flagDetails ?? { kind: "miss" }}
+                            onDetails={(flagDetails) => {
+                              setDraft({ ...draft, flagDetails });
+                              if (
+                                enhancedMode &&
+                                enhancedData.ready &&
+                                flagDetails.kind === "highlight" &&
+                                flagDetails.positiveFeedback
+                              )
+                                changeEnhanced(
+                                  changeObservation(
+                                    enhanced,
+                                    "positiveFeedback",
+                                    flagDetails.positiveFeedback,
+                                  ),
+                                );
+                            }}
+                            onEnabled={(enabled) =>
+                              setDraft({
+                                ...draft,
+                                flagged: enabled,
+                                flagDetails: enabled
+                                  ? { kind: "miss" }
+                                  : undefined,
+                                flagAudience: enabled ? "player" : undefined,
+                                flaggedAt: enabled
+                                  ? new Date().toISOString()
+                                  : draft.flaggedAt,
+                              })
+                            }
+                            onAudience={(flagAudience) =>
+                              setDraft({ ...draft, flagAudience })
+                            }
+                          />
                         )}
-                        {context?.source !== "streamer" &&
-                          (draft.flagged ?? !!draft.review) && (
-                            <label>
-                              Flag audience
-                              <select
-                                value={draft.flagAudience ?? "player"}
-                                onChange={(e) =>
-                                  setDraft({
-                                    ...draft,
-                                    flagAudience:
-                                      e.target.value === "team"
-                                        ? "team"
-                                        : "player",
-                                  })
-                                }
-                              >
-                                <option value="player">
-                                  Player ·{" "}
-                                  {players.find(
-                                    (player) => player.id === draft.playerId,
-                                  )?.name ?? draft.position}
-                                </option>
-                                <option value="team">Team</option>
-                              </select>
-                              <small>
-                                The selected report includes the note and any
-                                available video link.
-                              </small>
-                            </label>
-                          )}
-                        <label>
-                          {(draft.flagged ?? !!draft.review) &&
-                          draft.flagAudience === "team"
-                            ? "Note for team report"
-                            : "Private coaching note"}
+                        <label className="tracker-shot-note">
+                          {context?.source !== "streamer" &&
+                          draft.flagged &&
+                          draft.flagDetails
+                            ? draft.flagDetails.kind === "highlight"
+                              ? "Highlight note"
+                              : "Miss note"
+                            : (draft.flagged ?? !!draft.review) &&
+                                draft.flagAudience === "team"
+                              ? "Note for team report"
+                              : "Private coaching note"}
                           <textarea
                             rows={4}
                             maxLength={1000}
                             value={draft.note}
-                            onChange={(e) =>
-                              setDraft({ ...draft, note: e.target.value })
-                            }
+                            onChange={(e) => {
+                              setDraft({ ...draft, note: e.target.value });
+                              if (
+                                context?.source !== "streamer" &&
+                                draft.flagged &&
+                                draft.flagDetails?.kind === "highlight" &&
+                                enhancedMode &&
+                                enhancedData.ready
+                              )
+                                changeEnhanced(
+                                  changeObservation(
+                                    enhanced,
+                                    "positiveFeedbackNote",
+                                    e.target.value,
+                                  ),
+                                );
+                            }}
                           />
                         </label>
                       </EntryOverlay>

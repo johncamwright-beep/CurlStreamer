@@ -1,4 +1,4 @@
-import { openEntryTab } from "./entry-tabs";
+import { openEntryTab, openGameAction } from "./entry-tabs";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -327,7 +327,7 @@ test("an unavailable deep link waits for the coach to choose another game", asyn
   await expect(
     page.getByRole("heading", { name: "Linked game unavailable" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await page
     .getByRole("combobox", { name: "Game", exact: true })
     .selectOption(gameTwo);
@@ -397,18 +397,22 @@ test("new games require lineup confirmation and keep actions inside the selected
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByLabel("Numeric grade")).toBeHidden();
   await start(page);
+  await page.getByRole("button", { name: "Game info", exact: true }).click();
   await expect(
     page
       .getByRole("group", { name: "Game actions" })
       .getByRole("button", { name: "Edit lineup" }),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Close Game info", exact: true })
+    .click();
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByLabel("End", { exact: true }).fill("3");
   await page
     .getByRole("dialog", { name: "Change", exact: true })
     .getByRole("button", { name: "Done", exact: true })
     .click();
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await page
     .getByRole("combobox", { name: "Game", exact: true })
     .selectOption(gameTwo);
@@ -417,7 +421,7 @@ test("new games require lineup confirmation and keep actions inside the selected
   ).toBeVisible();
   await expect(page.getByLabel("Numeric grade")).toBeHidden();
   await start(page);
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await page
     .getByRole("combobox", { name: "Game", exact: true })
     .selectOption(gameOne);
@@ -446,9 +450,7 @@ test("completed games show only their closed panel until explicitly reopened", a
   await page.reload();
   await openEntryTab(page, "Execution");
   await expect(page.getByLabel("Numeric grade")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Finish private coaching session" })
-    .click();
+  await openGameAction(page, "Finish private coaching session");
   await expect(
     page.getByRole("heading", { name: "Game closed", exact: true }),
   ).toBeVisible();
@@ -473,14 +475,12 @@ test("Flagged Shots opens on the just-finished game and shows its saved flag", a
     ];
   }
   await page.getByRole("button", { name: "Refresh event" }).click();
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await page
     .getByRole("combobox", { name: "Game", exact: true })
     .selectOption(gameTwo);
   await start(page);
-  await page
-    .getByRole("button", { name: "Finish private coaching session" })
-    .click();
+  await openGameAction(page, "Finish private coaching session");
   await expect(
     page.getByRole("heading", { name: "Game closed", exact: true }),
   ).toBeVisible();
@@ -520,14 +520,14 @@ test("event transitions retain the event picker without flashing an unavailable 
   page,
 }) => {
   await fixture(page);
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await page
     .getByRole("combobox", { name: "Event", exact: true })
     .selectOption(eventTwo);
   await expect(
     page.getByRole("button", { name: "Start Charting" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Change game", exact: true }).click();
+  await openGameAction(page, "Change game");
   await expect(
     page.getByRole("combobox", { name: "Event", exact: true }),
   ).toHaveValue(eventTwo);
@@ -600,16 +600,14 @@ test("reload preserves drafts and lineup changes never rewrite recorded players"
   await expect(page.getByLabel("Private coaching note")).toHaveValue(
     "Next rock note",
   );
-  await page.getByRole("button", { name: "Edit lineup" }).click();
+  await openGameAction(page, "Edit lineup");
   await page
     .getByRole("dialog")
     .getByRole("combobox", { name: "Rock 1", exact: true })
     .selectOption("chris");
   await page.getByRole("button", { name: "Save lineup", exact: true }).click();
   expect(games.get(gameOne)!.state.events[0].shot!.playerId).toBe("alice");
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await page
     .getByRole("button", { name: "Remove attempt", exact: true })
     .click();
@@ -670,18 +668,20 @@ test("video flag choice survives shot edits and resets after Next Turn", async (
   await fixture(page);
   await start(page);
 
-  const flag = page.getByRole("combobox", {
+  const flag = page.getByRole("switch", {
     name: "Flag shot for review",
     exact: true,
   });
-  const audience = page.getByRole("combobox", {
+  const audience = page.getByRole("group", {
     name: "Flag audience",
     exact: true,
   });
   await openEntryTab(page, "Shot Flags");
-  await expect(flag).toHaveValue("no");
-  await flag.selectOption("yes");
-  await audience.selectOption("player");
+  await expect(flag).not.toBeChecked();
+  await flag.click();
+  await expect(
+    audience.getByRole("button", { name: /^Player/ }),
+  ).toHaveAttribute("aria-pressed", "true");
 
   await openEntryTab(page, "Shot");
   await page
@@ -690,15 +690,17 @@ test("video flag choice survives shot edits and resets after Next Turn", async (
   await openEntryTab(page, "Execution");
   await page.getByLabel("Numeric grade").selectOption("4");
   await openEntryTab(page, "Shot Flags");
-  await expect(flag).toHaveValue("yes");
-  await expect(audience).toHaveValue("player");
+  await expect(flag).toBeChecked();
+  await expect(
+    audience.getByRole("button", { name: /^Player/ }),
+  ).toHaveAttribute("aria-pressed", "true");
 
   await page.getByRole("button", { name: "Next Turn", exact: true }).click();
   await expect(
     page.getByRole("region", { name: "Current shot context" }),
   ).toContainText("Rock 2");
   await openEntryTab(page, "Shot Flags");
-  await expect(flag).toHaveValue("no");
+  await expect(flag).not.toBeChecked();
   await expect(audience).toHaveCount(0);
 });
 
@@ -780,11 +782,12 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
     await page.getByLabel("Numeric grade").selectOption("4");
     await openEntryTab(page, "Shot Flags");
     await page
-      .getByRole("combobox", { name: "Flag shot for review", exact: true })
-      .selectOption("yes");
+      .getByRole("switch", { name: "Flag shot for review", exact: true })
+      .click();
     await page
-      .getByRole("combobox", { name: "Flag audience", exact: true })
-      .selectOption("team");
+      .getByRole("group", { name: "Flag audience" })
+      .getByRole("button", { name: "Team", exact: true })
+      .click();
     await page
       .getByRole("button", { name: "Select Flag Start", exact: true })
       .click();
@@ -800,7 +803,7 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
     await page
       .getByRole("button", { name: "Choose Start Point", exact: true })
       .click();
-    const note = page.getByLabel("Flag note (optional)");
+    const note = page.getByLabel("Miss note (optional)");
     expect(downloads).toBe(warm ? 0 : 1);
     await note.fill("Review the weight call");
     const nextTurn = page.getByRole("button", {

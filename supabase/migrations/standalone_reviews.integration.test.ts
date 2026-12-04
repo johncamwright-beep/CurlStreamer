@@ -25,8 +25,38 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/0108_standalone_flag_details.sql",
+      "utf8",
+    ),
+  );
 });
 afterAll(() => db.close());
+it("stores highlight feedback with its own note and rejects conflicting retries", async () => {
+  const request = "66666666-6666-4666-8666-666666666666";
+  const saveFlag = (details: unknown) =>
+    db.query(
+      "select save_standalone_review($1,$2,$3,$4,'player','alex','Alex','Good recovery','2026-11-10T15:00:00Z',null,null,$5::jsonb)",
+      [actor, org, game, request, JSON.stringify(details)],
+    );
+  const highlight = {
+    kind: "highlight",
+    hasVideo: false,
+    positiveFeedback: ["individual_good_adjustment"],
+  };
+  await saveFlag(highlight);
+  await saveFlag(highlight);
+  await expect(saveFlag({ kind: "miss" })).rejects.toThrow("request conflict");
+  expect(
+    (
+      await db.query(
+        "select flag_details,note from shot_tracker_standalone_reviews where request_id=$1",
+        [request],
+      )
+    ).rows,
+  ).toEqual([{ flag_details: highlight, note: "Good recovery" }]);
+});
 it("saves without a shot/session, retries once, rejects identity/payload conflicts and immutable changes", async () => {
   await save();
   await save();

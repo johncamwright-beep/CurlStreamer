@@ -13,6 +13,11 @@ test("styled lineup fits the viewport and saves a three-player eight-rock order 
     .getByLabel("Local lab key")
     .fill("curlcoach-e2e-only-key-thirty-two-characters");
   await page.getByRole("button", { name: "Unlock lab" }).click();
+  await expect(
+    page.getByRole("button", { name: /^(Start Charting|Next Turn)$/ }),
+  ).toBeVisible();
+  if (!(await page.getByRole("button", { name: "Start Charting" }).isVisible()))
+    await page.getByRole("button", { name: "Game info", exact: true }).click();
   const open = page.getByRole("button", {
     name: /^(Edit lineup|Start Charting)$/,
     exact: true,

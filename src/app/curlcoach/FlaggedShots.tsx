@@ -18,6 +18,7 @@ function FlagVideo({
   gameId,
   target,
   video,
+  hasVideo = true,
   note,
   canSave,
   onSaved,
@@ -25,6 +26,7 @@ function FlagVideo({
   gameId: string;
   target: { shotId: string } | { reviewId: string };
   video?: VideoReview;
+  hasVideo?: boolean;
   note: string;
   canSave: boolean;
   onSaved: () => Promise<void>;
@@ -97,11 +99,11 @@ function FlagVideo({
           >
             Link to video
           </a>
-        ) : (
+        ) : hasVideo ? (
           <span>
             {recording ? "Timestamp unavailable" : "Video link unavailable"}
           </span>
-        )}
+        ) : null}
         {canAdjust && !editing && (
           <button
             className="btn min-h-11"
@@ -202,6 +204,7 @@ export default function FlaggedShots({
               key={`${video?.url}:${reviewStart(video)}:${video?.estimated}:${review.note}`}
               gameId={game.id}
               target={{ reviewId: review.id }}
+              hasVideo={review.flagDetails?.hasVideo}
               video={video}
               note={review.note}
               canSave={canSave}

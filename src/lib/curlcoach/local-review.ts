@@ -1,3 +1,4 @@
+import { flagDetailsSchema } from "./flag-details";
 import { z } from "zod";
 import { currentShots, type State } from "./model";
 import { standaloneShotContextSchema } from "./standalone-review";
@@ -8,6 +9,7 @@ export const localReviewSchema = z
     id: z.uuid(),
     gameId: z.uuid(),
     audience: z.enum(["player", "team"]),
+    flagDetails: flagDetailsSchema.optional(),
     notes: z.string().max(2000),
     selectedAt: z.iso.datetime(),
     capturedAt: z.iso.datetime(),
@@ -31,6 +33,15 @@ export const localReviewSaveSchema = z
     ({ review, shotId }) =>
       !review.shotContext || (review.audience === "team" && shotId === null),
     "Shot context is only accepted for standalone Team flags",
+  )
+  .refine(
+    ({ review, shotId }) =>
+      review.flagDetails?.hasVideo !== false ||
+      (shotId === null &&
+        (!!review.notes.trim() ||
+          (review.flagDetails.kind === "highlight" &&
+            !!review.flagDetails.positiveFeedback?.length))),
+    "A flag without video needs a note or positive feedback",
   );
 
 export function localReviewCommand(
@@ -47,6 +58,8 @@ export function localReviewCommand(
       previous.expectedRevision !== input.expectedRevision ||
       previous.shot?.flaggedAt !== input.review.selectedAt ||
       previous.shot?.flagAudience !== input.review.audience ||
+      JSON.stringify(previous.shot?.flagDetails) !==
+        JSON.stringify(input.review.flagDetails) ||
       previous.shot?.note !== input.review.notes
     )
       throw Error("Review request already used");
@@ -71,6 +84,7 @@ export function localReviewCommand(
     shot: {
       ...shot,
       flagged: true,
+      flagDetails: input.review.flagDetails,
       flagAudience: input.review.audience,
       flaggedAt: input.review.selectedAt,
       note: input.review.notes,

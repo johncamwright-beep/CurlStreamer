@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { flagDetailsSchema } from "@/lib/curlcoach/flag-details";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { CoachAccount } from "@/lib/curlcoach/production-access";
 import {
@@ -18,7 +19,7 @@ export async function loadStandaloneReviews(
   let query = admin
     .from("shot_tracker_standalone_reviews")
     .select(
-      "request_id,game_id,audience,player_id,player_name,note,selected_at,end_number,shot_number",
+      "request_id,game_id,audience,player_id,player_name,note,selected_at,end_number,shot_number,flag_details",
     )
     .eq("organization_id", account.organizationId)
     .eq("actor_user_id", account.userId)
@@ -30,6 +31,7 @@ export async function loadStandaloneReviews(
   const rows = z
     .array(
       z.object({
+        flag_details: flagDetailsSchema.nullish(),
         request_id: z.uuid(),
         game_id: z.uuid(),
         audience: z.enum(["player", "team"]),
@@ -77,6 +79,7 @@ export async function loadStandaloneReviews(
       standaloneReviewSchema.parse({
         id: row.request_id,
         audience: row.audience,
+        flagDetails: row.flag_details ?? undefined,
         playerId: row.player_id,
         playerName: row.player_name,
         note: correction?.note ?? row.note,

@@ -1,3 +1,4 @@
+import { reportFlagSections } from "./report-flag-sections";
 import { executions } from "./model";
 import {
   outcomeLabel,
@@ -273,14 +274,7 @@ function groupScorecardBlocks(
     });
   if (report.key === "coach") blocks.push(...playerComparisonTable(report));
   blocks.push(event, ...misses);
-  if (report.flags?.length) {
-    blocks.push({
-      kind: "heading",
-      title: "Team flagged shots",
-      startPage: false,
-    });
-    for (const flag of report.flags) blocks.push({ kind: "flag", flag });
-  }
+  blocks.push(...reportFlagSections(report.flags, "Team flagged shots"));
   if (window.points.length > 1) blocks.push(season);
   if (seasonNotes.length)
     blocks.push({
@@ -327,7 +321,7 @@ export function reportContent(report: SavedReport) {
       }
     }
     blocks.push(...missBlocks);
-    for (const flag of report.flags ?? []) blocks.push({ kind: "flag", flag });
+    blocks.push(...reportFlagSections(report.flags));
     return blocks;
   }
   const sections = reportSections(report);
@@ -898,12 +892,12 @@ export function reportContent(report: SavedReport) {
   }
   blocks.push(...missBlocks);
   if (report.flags?.length) {
-    heading(
-      report.flags.some((flag) => flag.shooter)
-        ? "Team flagged shots"
-        : "Your flagged shots",
+    blocks.push(
+      ...reportFlagSections(
+        report.flags,
+        report.key === "team" ? "Team flagged shots" : "Your flagged shots",
+      ),
     );
-    for (const flag of report.flags) blocks.push({ kind: "flag", flag });
   } else if (analysis && report.playerId) {
     heading("Your flagged shots");
     text("No flagged shots for this player.");

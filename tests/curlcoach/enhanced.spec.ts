@@ -1,4 +1,4 @@
-import { openEntryTab } from "./entry-tabs";
+import { openEntryTab, openGameAction } from "./entry-tabs";
 import { chooseWeight, openWeight, weightField } from "./weight-roller";
 import {
   weightLabels,
@@ -158,14 +158,15 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
   await expect(
     page.getByRole("combobox", { name: "Guard to clear", exact: true }),
   ).toBeHidden();
+  await openEntryTab(page, "Shot Flags");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Positive feedback", exact: true })
-    .selectOption("individual_good_adjustment");
+    .getByRole("checkbox", { name: "Individual · Good adjustment" })
+    .check();
+  await page.getByRole("checkbox", { name: "Team · Good sweep" }).check();
   await page
-    .getByRole("combobox", { name: "Positive feedback", exact: true })
-    .selectOption("team_good_sweep");
-  await page
-    .getByRole("textbox", { name: "Positive feedback note", exact: true })
+    .getByRole("textbox", { name: "Highlight note", exact: true })
     .fill("Good recovery after the previous shot");
   // Save first: historical details are available only during correction.
   let observationReloads = 0;
@@ -183,9 +184,7 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
   ).toContainText("Saved.");
   expect(observationReloads).toBe(0);
   page.off("request", countReloads);
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await page
     .locator(".coach-attempt")
     .filter({ hasText: `End ${end}` })
@@ -269,9 +268,7 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
     .locator(".coach-attempt")
     .filter({ hasText: `End ${end}` })
     .first();
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Execution");
   await page
@@ -299,9 +296,7 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
   await expect(
     page.getByRole("combobox", { name: "Shot subtype", exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Shot");
   const standard = await openWeight(page, "Called weight");
@@ -322,9 +317,7 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
     page.getByRole("region", { name: "Current shot context" }),
   ).toContainText("Team index");
   await expect(page.getByLabel("Easy-shot equivalent index")).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Shot");
   await chooseWeight(page, "Called weight", "hack");
@@ -336,9 +329,7 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
   ).toContainText("saved");
   expect((await read()).values.intendedWeight).toBe("hack");
   await mode(page, "enhanced");
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Shot");
   await expect(

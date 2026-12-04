@@ -336,7 +336,7 @@ export default function ReportDocument({
                     )}
                   </h5>
                   <p className="report-note">{flag.type}</p>
-                  <p>{flag.note || "No coach’s note added."}</p>
+                  {flag.note && <p>{flag.note}</p>}
                   {flag.url ? (
                     <a
                       href={flag.url}
@@ -346,9 +346,9 @@ export default function ReportDocument({
                       Review video
                       {flag.estimated ? " (approximate timing)" : ""}
                     </a>
-                  ) : (
+                  ) : flag.flagDetails?.hasVideo !== false ? (
                     <p className="report-note">Recording unavailable.</p>
-                  )}
+                  ) : null}
                 </div>
               );
             }

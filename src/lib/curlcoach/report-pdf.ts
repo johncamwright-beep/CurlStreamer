@@ -433,12 +433,12 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
         ensure(32);
         const shooter = flag.shooter ? `${flag.shooter} | ` : "";
         text(
-          `${shooter}${flag.game}${flag.end !== null ? ` | End ${flag.end} | Stone ${flag.stone}` : " | Video review"}`,
+          `${shooter}${flag.game}${flag.end !== null ? ` | End ${flag.end} | Stone ${flag.stone}` : ""}`,
           10,
           true,
         );
         text(flag.type, 9, false, muted);
-        text(flag.note || "No coach's note added.");
+        if (flag.note) text(flag.note);
         if (flag.url) {
           ensure(8);
           pdf.setFontSize(10);
@@ -450,7 +450,8 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
             { url: flag.url },
           );
           y += 8;
-        } else text("Recording unavailable.", 9, false, muted);
+        } else if (flag.flagDetails?.hasVideo !== false)
+          text("Recording unavailable.", 9, false, muted);
         break;
       }
     }

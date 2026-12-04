@@ -71,6 +71,9 @@ export function useCoachVideo(gameId?: string) {
           }
         });
       } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === 1400)
+          problem =
+            "Refresh the game screen in Studio to enable the rolling preview.";
         if (
           !controller.signal.aborted &&
           error instanceof Error &&

@@ -26,7 +26,7 @@ type FirstFrame = {
 const captureTimeoutMs = 75_000;
 const firstSeekTimeoutMs = 1_500;
 const fineScrubSeconds = 20;
-const videoError = "Video could not play. Reload recent video to try again.";
+const videoError = "Video could not play. Try loading recent video again.";
 
 export default function RecentVideoPicker({
   gameId,
@@ -368,7 +368,7 @@ export default function RecentVideoPicker({
       if (
         decodedAt === null ||
         loading ||
-        clipError ||
+        (replay && clipError) ||
         (replay && !frozen.replayId) ||
         !frozen.frames.some((frame) => frame.at === decodedAt)
       )
@@ -425,7 +425,7 @@ export default function RecentVideoPicker({
         (frozen
           ? decodedAt === null
           : startingVideo || !seekWindow || !settled || playing) ||
-        !!clipError
+        (replay && !!clipError)
       }
       onOpen={() => {
         setPickerOpen(true);

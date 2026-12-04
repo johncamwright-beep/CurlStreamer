@@ -355,7 +355,11 @@ export async function watchCoachPreview(
   );
   const peer = new RTCPeerConnection({ iceServers: [] });
   try {
-    const channel = peer.createDataChannel(previewMethod);
+    // Each JPEG stands alone. A lost old picture must not hold up the newest one.
+    const channel = peer.createDataChannel(previewMethod, {
+      ordered: false,
+      maxPacketLifeTime: 1000,
+    });
     channel.binaryType = "arraybuffer";
     channel.onmessage = ({ data }) => {
       if (data instanceof ArrayBuffer) receive(data);

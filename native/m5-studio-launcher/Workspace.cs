@@ -341,7 +341,7 @@ internal sealed class Workspace : Form
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.UserAgent += " CurlStreamerStudio/0.3";
             core.Settings.UserAgent += " StudioProgramPreview/1";
-            core.Settings.UserAgent += " StudioNativeAudio/1 StudioReplay/1";
+            core.Settings.UserAgent += " StudioNativeAudio/1 StudioReplay/1 StudioReplayRange/1";
             core.AddWebResourceRequestedFilter(origin + "/__studio-replay/*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += ReplayResource;
             core.AddWebResourceRequestedFilter(origin + "/__studio-coach-clip/*", CoreWebView2WebResourceContext.All);
@@ -476,15 +476,18 @@ internal sealed class Workspace : Form
                 if (selectedGame == null || selectedGame != runningGame || TextValue(value, "gameId") != runningGame ||
                     WorkspacePolicy.Game(args.Source, origin) != runningGame || !Guid.TryParseExact(TextValue(value, "nonce"), "D", out nonce) ||
                     busy || closing || !recording || (action != "capture" && action != "play" && action != "cancel")) return;
-                object startValue; double start = -1;
-                if (action == "play" && (value.Count != 6 || !Guid.TryParseExact(TextValue(value, "clipId"), "D", out clip) ||
+                object startValue, endValue; double start = -1, end = -1;
+                bool range = value.TryGetValue("endMs", out endValue);
+                if (action == "play" && (value.Count != (range ? 7 : 6) || !Guid.TryParseExact(TextValue(value, "clipId"), "D", out clip) ||
                     !value.TryGetValue("startMs", out startValue) || !(startValue is int || startValue is long || startValue is decimal || startValue is double) ||
                     (start = Convert.ToDouble(startValue)) < 0 || start > 90000 || start != Math.Truncate(start))) return;
+                if (range && (!(endValue is int || endValue is long || endValue is decimal || endValue is double) ||
+                    (end = Convert.ToDouble(endValue)) <= start || end > 90000 || end != Math.Truncate(end))) return;
                 if (action != "play" && value.Count != 4) return;
                 var game = runningGame; var ok = false;
                 busy = true; PublishSessionStatus();
                 try {
-                    ApplyState(await Command(action == "play" ? (object)new { action = "play-replay", clipId = TextValue(value, "clipId"), startMs = (int)start } : new { action = action == "capture" ? "capture-replay" : "cancel-replay" }));
+                    ApplyState(await Command(action == "play" && range ? (object)new { action = "play-replay", clipId = TextValue(value, "clipId"), startMs = (int)start, endMs = (int)end } : action == "play" ? (object)new { action = "play-replay", clipId = TextValue(value, "clipId"), startMs = (int)start } : new { action = action == "capture" ? "capture-replay" : "cancel-replay" }));
                     ok = true;
                 } catch { }
                 finally { busy = false; PublishSessionStatus(); }

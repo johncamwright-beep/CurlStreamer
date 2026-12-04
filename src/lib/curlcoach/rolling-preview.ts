@@ -64,7 +64,9 @@ export function streamProgramPictures(
   channel.addEventListener("close", stop, { once: true });
 }
 
-export function createPreviewBuffer() {
+export function createPreviewBuffer(
+  requestConnection?: (restart?: boolean) => void,
+) {
   let frames: PreviewFrame[] = [];
   let bytes = 0;
   let receivedAt = -Infinity;
@@ -94,6 +96,7 @@ export function createPreviewBuffer() {
   }
   return {
     clear,
+    requestConnection,
     ageMs,
     playable,
     fresh: () => playable() && ageMs() < previewFreshMs,
@@ -125,6 +128,8 @@ export function createPreviewBuffer() {
         changes.addEventListener("change", check);
         signal.addEventListener("abort", check, { once: true });
         check();
+        if (!signal.aborted && !accessError && !playable())
+          requestConnection?.();
       });
     },
     append(data: ArrayBuffer) {

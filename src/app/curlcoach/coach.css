@@ -583,40 +583,24 @@
 .chart-flag-switch[aria-checked="true"] > span::before {
   transform: translateX(18px);
 }
-.chart-flag-audience {
+.coach-workspace button.chart-flag-switch:has(b) {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(70px, 1fr);
-  gap: 2px;
+  grid-template-columns: 1fr auto 1fr;
+  text-align: start;
 }
-.coach-workspace .chart-flag-audience button {
-  margin: 0;
-  min-height: 44px;
+.chart-flag-switch b:last-child {
+  text-align: end;
 }
-.coach-workspace .chart-flag-audience button[aria-pressed="true"] {
-  border-color: #65c9ff;
-  background: #1e4865;
-  color: white;
-}
-.chart-flag-audience[aria-label="Flag type"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.chart-flag-switch b[data-selected="false"] {
+  font-weight: normal;
+  color: #a3afbb;
 }
 .chart-flag-feedback {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
   gap: 4px;
 }
-.coach-workspace .chart-flag-feedback label {
-  display: flex;
-  align-items: center;
-  flex-direction: row;
-  gap: 8px;
+.chart-flag-feedback select {
   min-height: 44px;
-}
-.coach-workspace .chart-flag-feedback input {
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  flex: none;
 }
 .tracker-entry-notes:has(
     [data-standalone-flag] [role="switch"][aria-checked="true"]
@@ -677,6 +661,59 @@
   border: 0;
   border-radius: 50%;
   background: #99e8df;
+}
+.replay-handle-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.replay-trim [data-handle="start"] {
+  --handle-color: #4cda97;
+}
+.replay-trim [data-handle="end"] {
+  --handle-color: #ff766e;
+}
+.replay-handle-labels button {
+  border-bottom: 3px solid var(--handle-color);
+}
+.replay-handle-labels button[aria-pressed="true"] {
+  outline: 1px solid var(--handle-color);
+}
+.replay-range-track {
+  position: relative;
+  height: 44px;
+}
+.replay-range-track::before {
+  content: "";
+  position: absolute;
+  inset: 19px 12px;
+  background: #365363;
+  border-radius: 8px;
+}
+.replay-range-handle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.replay-range-handle[data-active="false"] {
+  z-index: 1;
+}
+.replay-range-handle[data-active="true"] input {
+  pointer-events: auto;
+}
+.replay-range-handle input::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.replay-range-handle input::-moz-range-track {
+  background: transparent;
+}
+.replay-range-handle input::-webkit-slider-thumb {
+  background: var(--handle-color);
+  pointer-events: auto;
+}
+.replay-range-handle input::-moz-range-thumb {
+  background: var(--handle-color);
+  pointer-events: auto;
 }
 .shot-flag-playback {
   display: grid;

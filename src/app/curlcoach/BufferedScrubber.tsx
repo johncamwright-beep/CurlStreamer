@@ -3,6 +3,36 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import type { PreviewFrame } from "@/lib/curlcoach/rolling-preview";
 import FlagScrubSlider, { flagNudgeSeconds } from "./FlagScrubSlider";
 
+const ignoreFrame = () => {};
+export function BufferedPicture({
+  frame,
+  onFrame,
+}: {
+  frame: PreviewFrame;
+  onFrame: (at: number | null) => void;
+}) {
+  const [image, setImage] = useState<{ url: string; at: number }>();
+  const [loaded, setLoaded] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    onFrame(loaded === frame.at ? loaded : null);
+  }, [loaded, frame.at, onFrame]);
+  useEffect(() => {
+    const url = URL.createObjectURL(frame.jpeg);
+    setImage({ url, at: frame.at });
+    return () => URL.revokeObjectURL(url);
+  }, [frame]);
+  return image ? (
+    <img
+      className="shot-flag-video"
+      src={image.url}
+      alt="Selected Studio frame"
+      onLoad={() => {
+        if (image.at === frame.at) setLoaded(frame.at);
+      }}
+      onError={() => setLoaded(null)}
+    />
+  ) : null;
+}
 export default function BufferedScrubber({
   frames,
   label,
@@ -23,16 +53,9 @@ export default function BufferedScrubber({
   const position = Math.min(last, Math.max(first, time));
   const frame =
     frames.findLast((f) => f.at <= position * 1000 + 0.01) ?? frames[0];
-  const [image, setImage] = useState<{ url: string; at: number }>();
-  const [loaded, setLoaded] = useState<number | null>(null);
   useLayoutEffect(() => {
-    onFrame(!playing && loaded === frame.at ? loaded : null);
-  }, [loaded, playing, frame.at, onFrame]);
-  useEffect(() => {
-    const url = URL.createObjectURL(frame.jpeg);
-    setImage({ url, at: frame.at });
-    return () => URL.revokeObjectURL(url);
-  }, [frame]);
+    if (playing) onFrame(null);
+  }, [playing, onFrame]);
   useEffect(() => {
     if (!playing) return;
     const started = performance.now(),
@@ -57,17 +80,10 @@ export default function BufferedScrubber({
     back < 0.005 ? "Newest frame" : `${back.toFixed(2)} seconds back`;
   return (
     <>
-      {image && (
-        <img
-          className="shot-flag-video"
-          src={image.url}
-          alt="Selected Studio frame"
-          onLoad={() => {
-            if (image.at === frame.at) setLoaded(frame.at);
-          }}
-          onError={() => setLoaded(null)}
-        />
-      )}
+      <BufferedPicture
+        frame={frame}
+        onFrame={playing ? ignoreFrame : onFrame}
+      />
       <div className="shot-flag-timeline">
         <div className="shot-flag-timeline-header">
           <span>

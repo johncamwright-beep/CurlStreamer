@@ -1036,6 +1036,15 @@ function WorkspaceContent({
                   {gamePicker}
                   <div ref={setGameActionsHost} />
                 </EntryOverlay>
+                {videoGame && !coachVideo.ready && (
+                  <button
+                    type="button"
+                    onClick={coachVideo.restart}
+                    title={coachVideo.state}
+                  >
+                    Reconnect video
+                  </button>
+                )}
                 {refreshButton}
               </div>
             ) : (

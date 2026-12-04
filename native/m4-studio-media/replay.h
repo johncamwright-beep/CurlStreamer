@@ -8,7 +8,7 @@ studio_replay *studio_replay_create(obs_source_t *live, obs_encoder_t *video, ob
 void studio_replay_destroy(studio_replay *r);
 void studio_replay_tick(studio_replay *r);
 bool studio_replay_capture(studio_replay *r);
-bool studio_replay_play(studio_replay *r, uint32_t start_ms);
+bool studio_replay_play(studio_replay *r, uint32_t start_ms, uint32_t end_ms);
 void studio_replay_return(studio_replay *r);
 void studio_replay_cancel(studio_replay *r);
 void studio_replay_status(studio_replay *r, uint32_t *state, uint32_t *duration, uint32_t *available);

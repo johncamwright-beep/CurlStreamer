@@ -32,6 +32,7 @@ const command = z.discriminatedUnion("action", [
       action: z.literal("play-replay"),
       clipId: z.uuid(),
       startMs: z.number().int().min(0).max(90000),
+      endMs: z.number().int().positive().max(90000).optional(),
     })
     .strict(),
   z
@@ -779,7 +780,7 @@ export async function createM4OperatorServer(options: {
         try {
           if (input.action === "capture-replay") await handle.replay.capture();
           else if (input.action === "play-replay")
-            await handle.replay.play(input.startMs, input.clipId);
+            await handle.replay.play(input.startMs, input.clipId, input.endMs);
           else await handle.replay.cancel();
           replayState = await handle.replay.status();
         } finally {

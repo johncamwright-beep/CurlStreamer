@@ -6,8 +6,17 @@ import {
   sendCoachReplay,
 } from "@/lib/curlcoach/shot-flag-clip";
 import RecentVideoPicker from "./RecentVideoPicker";
+import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 
-export default function CoachReplay({ gameId }: { gameId: string }) {
+export default function CoachReplay({
+  gameId,
+  active,
+  buffer,
+}: {
+  gameId: string;
+  active: boolean;
+  buffer: PreviewBuffer;
+}) {
   const pending = useRef<AbortController | null>(null);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
@@ -43,6 +52,9 @@ export default function CoachReplay({ gameId }: { gameId: string }) {
       <fieldset disabled={sending}>
         <RecentVideoPicker
           gameId={gameId}
+          buffer={buffer}
+          autoOpen={active}
+          replay
           loadClip={captureCoachReplay}
           title="Load video"
           doneLabel="Send to stream"

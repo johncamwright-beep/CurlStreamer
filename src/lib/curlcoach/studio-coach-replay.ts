@@ -82,19 +82,23 @@ export function studioCoachReplay(
     signal: lifetime,
   });
   studioSessionBridge()?.postMessage({ type: "studio-session-observe" });
-  return {
-    async capture(actor: string, signal: AbortSignal) {
-      const generation = liveGeneration;
-      const previous = session?.replay?.clipId;
-      if (
-        !live() ||
-        localReplayOpen() ||
-        session?.busy ||
-        !session?.replay ||
-        ![1, 3].includes(session.replay.state)
-      )
-        throw Error("Replay unavailable");
-      prepared = null;
+  let capturing = false;
+  async function prepare(actor: string, signal: AbortSignal) {
+    const generation = liveGeneration;
+    const previous = session?.replay?.clipId;
+    if (
+      capturing ||
+      !live() ||
+      localReplayOpen() ||
+      session?.busy ||
+      !session?.replay ||
+      ![1, 3].includes(session.replay.state)
+    )
+      throw Error("Replay unavailable");
+    prepared = null;
+    capturing = true;
+    try {
+      const capturedAt = new Date().toISOString();
       const deadline = AbortSignal.any([
         lifetime,
         signal,
@@ -137,6 +141,27 @@ export function studioCoachReplay(
         },
       );
       const clipId = replay.clipId!;
+      prepared = { id: clipId, actor, expires: Date.now() + 120000 };
+      return {
+        replayId: clipId,
+        capturedAt,
+        duration: replay.durationMs / 1000,
+        minimum: Math.max(0, replay.durationMs - 60000) / 1000,
+      };
+    } finally {
+      capturing = false;
+    }
+  }
+  return {
+    prepare,
+    async capture(actor: string, signal: AbortSignal) {
+      const timing = await prepare(actor, signal);
+      const clipId = timing.replayId;
+      const deadline = AbortSignal.any([
+        lifetime,
+        signal,
+        AbortSignal.timeout(22000),
+      ]);
       const response = await fetch(`/__studio-replay/${gameId}/${clipId}`, {
         mode: "same-origin",
         cache: "no-store",
@@ -156,19 +181,13 @@ export function studioCoachReplay(
         bytes.byteLength !== size ||
         !live() ||
         localReplayOpen() ||
-        generation !== liveGeneration ||
+        prepared?.id !== clipId ||
         session?.replay?.clipId !== clipId
       )
         throw Error("Replay changed");
-      prepared = { id: clipId, actor, expires: Date.now() + 120000 };
       return {
         bytes,
-        timing: {
-          replayId: clipId,
-          capturedAt: new Date().toISOString(),
-          duration: replay.durationMs / 1000,
-          minimum: Math.max(0, replay.durationMs - 60000) / 1000,
-        },
+        timing,
       };
     },
     async play(actor: string, selection: z.infer<typeof replaySelection>) {

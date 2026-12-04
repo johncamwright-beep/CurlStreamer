@@ -1,0 +1,124 @@
+/** One bounded, in-memory preview per visible chart. Times come from Studio's clock. */
+export type PreviewFrame = { at: number; jpeg: Blob };
+export type PreviewBuffer = ReturnType<typeof createPreviewBuffer>;
+export const previewFreshMs = 3500;
+const maxFrameBytes = 48 * 1024;
+let picture: { gameId: string; image: HTMLImageElement; at: number } | null =
+  null;
+
+export function setProgramPicture(
+  gameId: string,
+  image: HTMLImageElement | null,
+) {
+  if (image) picture = { gameId, image, at: Date.now() };
+  else if (picture?.gameId === gameId) picture = null;
+}
+
+/** Sample the picture Studio has already decoded. Drop frames under backpressure. */
+export function streamProgramPictures(
+  gameId: string,
+  channel: RTCDataChannel,
+  signal: AbortSignal,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = 270;
+  const context = canvas.getContext("2d", { alpha: false });
+  let last = 0;
+  let encoding = false;
+  const timer = setInterval(async () => {
+    const frame = picture;
+    if (
+      !context ||
+      !frame ||
+      frame.gameId !== gameId ||
+      frame.at === last ||
+      Date.now() - frame.at > 1000 ||
+      encoding ||
+      channel.readyState !== "open" ||
+      channel.bufferedAmount > maxFrameBytes
+    )
+      return;
+    last = frame.at;
+    encoding = true;
+    try {
+      context.drawImage(frame.image, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.65),
+      );
+      if (!jpeg || jpeg.size > maxFrameBytes) return;
+      const bytes = new Uint8Array(8 + jpeg.size);
+      new DataView(bytes.buffer).setFloat64(0, frame.at);
+      bytes.set(new Uint8Array(await jpeg.arrayBuffer()), 8);
+      if (!signal.aborted && channel.readyState === "open")
+        channel.send(bytes.buffer);
+    } catch {
+      /* The next decoded frame can replace one retired during encoding. */
+    } finally {
+      encoding = false;
+    }
+  }, 100);
+  const stop = () => clearInterval(timer);
+  signal.addEventListener("abort", stop, { once: true });
+  channel.addEventListener("close", stop, { once: true });
+}
+
+export function createPreviewBuffer() {
+  let frames: PreviewFrame[] = [];
+  let bytes = 0;
+  let receivedAt = -Infinity;
+  let decoded = false;
+  function clear() {
+    frames = [];
+    bytes = 0;
+    receivedAt = -Infinity;
+    decoded = false;
+  }
+  return {
+    clear,
+    confirmDecoded: () => {
+      decoded = true;
+    },
+    fresh: () =>
+      decoded &&
+      frames.length >= 2 &&
+      performance.now() - receivedAt < previewFreshMs,
+    snapshot: () => frames.slice(),
+    append(data: ArrayBuffer) {
+      if (
+        !(data instanceof ArrayBuffer) ||
+        data.byteLength < 12 ||
+        data.byteLength > maxFrameBytes + 8
+      )
+        return false;
+      const view = new DataView(data);
+      const at = view.getFloat64(0);
+      if (
+        !Number.isSafeInteger(at) ||
+        at <= 0 ||
+        at > 8.64e15 ||
+        view.getUint16(8) !== 0xffd8 ||
+        view.getUint16(data.byteLength - 2) !== 0xffd9
+      )
+        return false;
+      const last = frames.at(-1);
+      if (last && at <= last.at) return false;
+      if (last && at - last.at > previewFreshMs) {
+        frames = [];
+        bytes = 0;
+      }
+      const jpeg = new Blob([data.slice(8)], { type: "image/jpeg" });
+      frames.push({ at, jpeg });
+      bytes += jpeg.size;
+      while (
+        frames.length > 1 &&
+        (at - frames[0].at > 120_000 ||
+          bytes > 24 * 1024 * 1024 ||
+          frames.length > 1250)
+      )
+        bytes -= frames.shift()!.jpeg.size;
+      receivedAt = performance.now();
+      return true;
+    },
+  };
+}

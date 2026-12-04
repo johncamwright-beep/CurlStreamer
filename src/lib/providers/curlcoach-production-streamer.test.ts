@@ -312,6 +312,19 @@ it("keeps fallback game numbers within each event when season data replaces an e
     "Game 2",
     "Game 2",
   ]);
+  const single = await loadProductionStreamerEvent(
+    eid,
+    rows[3].id,
+    undefined,
+    account,
+    { includeGameRecording: true },
+  );
+  expect(single.event.games.map((g) => g.label)).toEqual(["Game 2"]);
+  expect(m.videos).toHaveBeenLastCalledWith(
+    account.organizationId,
+    [rows[3].id],
+    account.userId,
+  );
   rows[1].game_label = "Semifinal";
   rows[3].game_number = 7;
   const labelled = await loadProductionStreamerEvent(

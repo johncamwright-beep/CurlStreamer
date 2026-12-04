@@ -21,8 +21,9 @@ export function reportScorecard(report: SavedReport) {
     : null;
 }
 
-function assignmentDifficulty(current: Point, prior: Point[]) {
-  const average = (points: Point[]) => {
+type CardPoint = Pick<Point, "percent" | "playerStats">;
+function assignmentDifficulty(current: CardPoint, prior: CardPoint[]) {
+  const average = (points: CardPoint[]) => {
     let count = 0,
       total = 0;
     for (const { playerStats } of points)
@@ -43,12 +44,16 @@ function assignmentDifficulty(current: Point, prior: Point[]) {
   );
 }
 
-export function playerScorecardCards(p: Point, prior: Point[]) {
+export function playerScorecardCards(
+  p: CardPoint,
+  prior: CardPoint[],
+  difficultyLabel = "Event difficulty",
+) {
   const s = p.playerStats;
   return [
     { label: "Shooting", value: pct(p.percent) },
     { label: "Difficulty-adjusted shooting", value: pct(s.adjusted) },
-    { label: "Event difficulty", value: assignmentDifficulty(p, prior) },
+    { label: difficultyLabel, value: assignmentDifficulty(p, prior) },
     {
       label: "Routine shooting",
       value: pct(s.bands.find((b) => b.level === "A")?.percent ?? null),

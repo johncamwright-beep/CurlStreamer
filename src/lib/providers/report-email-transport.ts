@@ -29,18 +29,26 @@ export async function deliverReportEmail(input: {
   eventName: string;
   pdf: Buffer;
   filename: string;
+  extraPDF?: { filename: string; pdf: Buffer };
   subject: string;
   message: string;
   senderName: string;
 }) {
   const config = reportMailConfig();
+  const attachments = [
+    { filename: input.filename, pdf: input.pdf },
+    ...(input.extraPDF ? [input.extraPDF] : []),
+  ];
   if (
     !config.success ||
-    !z
-      .string()
-      .max(184)
-      .regex(/^[^<>:"/\\|?*\u0000-\u001f\u007f]+\.pdf$/)
-      .safeParse(input.filename).success ||
+    !attachments.every(
+      (file) =>
+        z
+          .string()
+          .max(184)
+          .regex(/^[^<>:"/\\|?*\u0000-\u001f\u007f]+\.pdf$/)
+          .safeParse(file.filename).success,
+    ) ||
     !z.array(z.email()).min(1).max(50).safeParse(input.to).success ||
     !z.array(z.email()).max(50).safeParse(input.cc).success ||
     !z
@@ -79,13 +87,11 @@ export async function deliverReportEmail(input: {
       cc: input.cc.map((address) => ({ name: "", address })),
       subject: input.subject,
       text: input.message,
-      attachments: [
-        {
-          filename: input.filename,
-          content: input.pdf,
-          contentType: "application/pdf",
-        },
-      ],
+      attachments: attachments.map((file) => ({
+        filename: file.filename,
+        content: file.pdf,
+        contentType: "application/pdf",
+      })),
     });
     const accepted = new Set(
       result.accepted.map((address) => address.toLowerCase()),

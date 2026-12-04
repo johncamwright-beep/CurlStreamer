@@ -55,7 +55,11 @@ export async function loadProductionStreamerEvent(
   gameId?: string,
   seasonId?: string,
   requestAccount?: CoachAccount,
-  options: { details?: boolean; includeHistory?: boolean } = {},
+  options: {
+    details?: boolean;
+    includeHistory?: boolean;
+    includeGameRecording?: boolean;
+  } = {},
 ) {
   // The route may pass an account it just authorized. Direct callers establish
   // the same request-local scope here; this is never cached across requests.
@@ -234,13 +238,14 @@ export async function loadProductionStreamerEvent(
         game.game_status !== "deleted" &&
         (!gameId || game.id === gameId),
     );
-  // Fallback labels must be stable when an event is loaded alone or within a season.
+  // Use the same game number in a single-game email as in the full event.
   const eventPositions = new Map<string | null, number>();
-  const fallbackNumbers = rows.map((row) => {
+  const fallbackNumbers = new Map<string, number>();
+  for (const row of candidates) {
     const number = (eventPositions.get(row.event_id) ?? 0) + 1;
     eventPositions.set(row.event_id, number);
-    return number;
-  });
+    fallbackNumbers.set(row.id, number);
+  }
   const event: CoachEvent = {
     id: selected.id,
     name: selected.name,
@@ -251,7 +256,7 @@ export async function loadProductionStreamerEvent(
     games: [],
   };
   const broadcastReviews =
-    gameId || !details
+    (gameId && !options.includeGameRecording) || !details
       ? Promise.resolve<Awaited<ReturnType<typeof loadCoachBroadcastReviews>>>(
           {},
         )
@@ -275,7 +280,7 @@ export async function loadProductionStreamerEvent(
   event.games = await mapWithConcurrency(
     rows,
     MAX_CONCURRENT_SCORE_READS,
-    async (row, index) => {
+    async (row) => {
       const ends =
         row.completion_result?.outcome === "no_result"
           ? undefined
@@ -353,7 +358,8 @@ export async function loadProductionStreamerEvent(
           catalog.find((entry) => entry.id === row.event_id)?.seasonId ??
           "unassigned",
         label:
-          row.game_label || `Game ${row.game_number ?? fallbackNumbers[index]}`,
+          row.game_label ||
+          `Game ${row.game_number ?? fallbackNumbers.get(row.id)}`,
         teamName: row.config.homeName,
         opponent: row.config.awayName,
         competitionLevel:

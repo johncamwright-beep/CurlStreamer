@@ -491,7 +491,7 @@ test("an inline YouTube warning retries the saved game and honors Schedule", asy
   expect(payloads[1].gameId).toBe(payloads[0].gameId);
 });
 
-test("continues to another game after a YouTube warning without scheduling a duplicate", async ({
+test("opens the next game immediately after a YouTube warning without scheduling a duplicate", async ({
   page,
 }) => {
   await fillGame(page);
@@ -516,9 +516,11 @@ test("continues to another game after a YouTube warning without scheduling a dup
   });
   await another.click();
   await expect(
-    page.getByRole("button", { name: "Retry YouTube" }),
+    page.getByRole("link", { name: "Fix saved game’s YouTube setup" }),
   ).toBeVisible();
-  await another.click();
+  await expect(
+    page.getByRole("combobox", { name: "Opponent", exact: true }),
+  ).toBeEnabled();
   await expect(page.locator('input[name="scheduledTime"]')).toHaveValue("");
   await expect(page.getByRole("button", { name: "Retry YouTube" })).toHaveCount(
     0,

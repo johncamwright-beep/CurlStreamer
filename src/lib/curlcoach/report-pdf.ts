@@ -18,6 +18,27 @@ const clean = (s: string) =>
     .replace(/[“”]/g, '"');
 /** Shared browser/server layout. All assets are local; no remote uploads or fetches. */
 export async function buildReportPDF(report: SavedReport, eventName: string) {
+  return renderReportPDF({
+    documentTitle: reportPDFTitle(report, eventName),
+    title: report.title,
+    subtitle: eventName,
+    header: "EVENT PERFORMANCE REPORT",
+    compact: !!reportScorecard(report),
+    cards: reportSummaryCards(report),
+    blocks: reportContent(report),
+  });
+}
+
+export type ReportLayout = {
+  documentTitle: string;
+  title: string;
+  subtitle: string;
+  header: string;
+  compact: boolean;
+  cards: ReturnType<typeof reportSummaryCards>;
+  blocks: ReturnType<typeof reportContent>;
+};
+export async function renderReportPDF(layout: ReportLayout) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4", putOnlyUsedFonts: true });
   pdf.addFileToVFS("Vera.ttf", reportFontRegular);
@@ -33,7 +54,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
     width = 178,
     bottom = 274;
   let y = 49;
-  const compactReport = !!reportScorecard(report);
+  const compactReport = layout.compact;
   function header() {
     pdf.setFillColor(navy);
     const h = compactReport ? 22 : 37;
@@ -55,7 +76,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
     pdf.setFont("ReportSans", "normal");
     pdf.setFontSize(8);
     pdf.setTextColor("#B7D9E2");
-    pdf.text("EVENT PERFORMANCE REPORT", 194, compactReport ? 16 : 24, {
+    pdf.text(layout.header, 194, compactReport ? 16 : 24, {
       align: "right",
     });
     pdf.setFillColor(cyan);
@@ -172,13 +193,13 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
   }
   header();
   pdf.setProperties({
-    title: reportPDFTitle(report, eventName),
+    title: layout.documentTitle,
     author: "CurlStreamer | Shot Tracker",
   });
-  text(report.title, 24, true);
-  text(eventName, 12, false, muted);
+  text(layout.title, 24, true);
+  text(layout.subtitle, 12, false, muted);
   y += 3;
-  const cards = reportSummaryCards(report);
+  const cards = layout.cards;
   const cardsPerRow = compactReport ? 4 : 2;
   for (let offset = 0; offset < cards.length; offset += cardsPerRow) {
     const row = cards.slice(offset, offset + cardsPerRow);
@@ -250,7 +271,7 @@ export async function buildReportPDF(report: SavedReport, eventName: string) {
     });
     y += cardHeight + (compactReport ? 7 : 4);
   }
-  for (const block of reportContent(report)) {
+  for (const block of layout.blocks) {
     switch (block.kind) {
       case "matrix":
         y = drawReportMatrix(pdf, block, y, bottom, () => {

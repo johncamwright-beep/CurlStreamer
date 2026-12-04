@@ -39,7 +39,7 @@ export function parseReviewTime(value: string): number | null {
   const seconds = parts.reduce((total, part) => total * 60 + part, 0);
   return seconds <= 604800 ? seconds : null;
 }
-function reportFlags(
+export function reportFlags(
   event: CoachEvent,
   audience: { playerId: string } | "team",
 ): ReportFlag[] {

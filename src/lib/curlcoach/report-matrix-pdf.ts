@@ -16,11 +16,13 @@ export function drawReportMatrix(
   bottom: number,
   newPage: () => number,
 ) {
+  const game = matrix.title === "Game stats";
+  const panelSize = game ? 10 : 6;
   const left = 16,
     width = 178,
     labelWidth = 31,
-    sparkWidth = 21,
-    changeWidth = 19,
+    sparkWidth = game ? 12 : 21,
+    changeWidth = game ? 16 : 19,
     totalWidth = 17;
   const sparkX = left + labelWidth,
     dataX = sparkX + sparkWidth,
@@ -43,8 +45,8 @@ export function drawReportMatrix(
     pdf.rect(x, top, w, h, "F");
   };
   // Wider events flow into consecutive column panels. Trends and change still span the full event.
-  for (let offset = 0; offset < matrix.columns.length; offset += 6) {
-    const columns = matrix.columns.slice(offset, offset + 6);
+  for (let offset = 0; offset < matrix.columns.length; offset += panelSize) {
+    const columns = matrix.columns.slice(offset, offset + panelSize);
     const colWidth = (totalX - dataX) / columns.length;
     font(7);
     const names = columns.map(
@@ -64,7 +66,7 @@ export function drawReportMatrix(
       font(9, false, "#526574");
       const scope =
         matrixScope(matrix) +
-        (matrix.columns.length > 6
+        (matrix.columns.length > panelSize
           ? ` · ${columns[0].key}–${columns.at(-1)!.key}`
           : "") +
         (continued ? " · continued" : "");
@@ -119,7 +121,7 @@ export function drawReportMatrix(
       y += headHeight;
     }
     if (
-      matrix.title !== "Event Stats" ||
+      matrix.title === "Trends over time (by event)" ||
       offset ||
       y + narrativeHeight + headHeight + 25 > bottom
     )

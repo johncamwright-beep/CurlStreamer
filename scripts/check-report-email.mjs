@@ -116,4 +116,53 @@ for (const role of ["anon", "authenticated"]) {
 console.log(
   "PASS: private contacts, authorized claims, duplicate protection, explicit resend, cooldown and hourly limit.",
 );
+const game = "55555555-5555-4555-8555-555555555555";
+await db.exec(
+  `create table public.games(id uuid primary key);insert into games values('${game}');create function public.assert_curlcoach_actor(a uuid,o uuid,g uuid) returns void language plpgsql as $guard$ begin if (a,o,g) is distinct from ('${actor}'::uuid,'${org}'::uuid,'${game}'::uuid) then raise exception 'access denied'; end if; end $guard$;`,
+);
+await db.exec(
+  readFileSync(
+    new URL(
+      "../supabase/migrations/0109_game_report_email.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const delivery = async (key, result = null, token = lease, gameId = game) =>
+  (
+    await db.query(
+      "select game_report_email_delivery($1,$2,$3,$4,$5,$6) as status",
+      [actor, org, gameId, key, token, result],
+    )
+  ).rows[0].status;
+const first = "f".repeat(64),
+  second = "e".repeat(64);
+assert.equal(await delivery(first), "limit");
+await db.exec(
+  "update shot_tracker_report_emails set updated_at=now()-interval '2 hours'",
+);
+await assert.rejects(delivery(first, null, lease, event), /access denied/);
+assert.equal(await delivery(first), "claimed");
+assert.equal(await delivery(first), "sending");
+assert.equal(await delivery(first, "accepted", event), "unknown");
+assert.equal(await delivery(first, "accepted"), "accepted");
+assert.equal(await delivery(first), "already_sent");
+assert.equal(await delivery(second), "claimed");
+assert.equal(await delivery(second, "failed"), "failed");
+assert.equal(await delivery(second), "claimed");
+assert.equal(await delivery(second, "unknown"), "unknown");
+assert.equal(await delivery(second), "unknown");
+for (const role of ["anon", "authenticated"])
+  assert.equal(
+    (
+      await db.query(
+        `select has_function_privilege('${role}','game_report_email_delivery(uuid,uuid,uuid,text,uuid,text)','execute') as allowed`,
+      )
+    ).rows[0].allowed,
+    false,
+  );
+console.log(
+  "PASS: game-scoped delivery, shared quota, permissions, leases and retry isolation.",
+);
 await db.close();

@@ -21,7 +21,7 @@ type Row = {
 };
 export type ReportMatrix = {
   kind: "matrix";
-  title: "Event Stats" | "Trends over time (by event)";
+  title: "Game stats" | "Event Stats" | "Trends over time (by event)";
   narrative?: string;
   columns: { key: string; name: string }[];
   groups: { title: string; rows: Row[]; metric: "shooting" | "share" }[];
@@ -72,6 +72,8 @@ export const cellText = (cell: MatrixCell) =>
 type Period = { key: string; name: string; stats: PlayerPeriodStats };
 export function matrixScope(matrix: ReportMatrix) {
   const count = matrix.columns.length;
+  if (matrix.title === "Game stats")
+    return `${count} charted end${count === 1 ? "" : "s"}`;
   return matrix.title === "Event Stats"
     ? `${count} game${count === 1 ? "" : "s"}`
     : `${count > 1 ? "Last " : ""}${count} event${count === 1 ? "" : "s"}`;

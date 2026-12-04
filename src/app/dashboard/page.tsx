@@ -7,6 +7,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { AccountServiceUnavailable } from "@/components/AccountServiceUnavailable";
 import { loadTeamHierarchyData } from "@/lib/team-hierarchy-data";
 import { loadDashboardBroadcasts } from "@/lib/dashboard-broadcasts";
+import { hasCoachAccess } from "@/lib/curlcoach/production-access";
 import { GamesDashboard } from "./GamesDashboard";
 import { parseGameSearch, parseGameView } from "./dashboard-query";
 import "./dashboard.css";
@@ -40,6 +41,10 @@ export default async function GamesPage({
     );
   const membership = result.account.membership;
   if (!membership) redirect("/onboarding");
+  const reportAccess =
+    process.env.CURLCOACH_ENABLED === "true" && user.email_confirmed_at
+      ? hasCoachAccess(user.id, membership.organization_id).catch(() => false)
+      : false;
   const settingsPromise = readTeamSettings(membership.organization_id).catch(
     () => null,
   );
@@ -72,6 +77,7 @@ export default async function GamesPage({
       : null;
   return (
     <GamesDashboard
+      emailGameReports={await reportAccess}
       account={result.account}
       accountLogo={teamSettings?.logo || teamLogoSource(membership.teamName)}
       games={games}

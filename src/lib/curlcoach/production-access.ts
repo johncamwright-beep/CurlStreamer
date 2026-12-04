@@ -10,6 +10,14 @@ export type CoachAccount = {
   user: User;
 };
 
+export async function hasCoachAccess(userId: string, organizationId: string) {
+  const { error } = await createAdminSupabaseClient().rpc(
+    "assert_curlcoach_access",
+    { p_actor_user_id: userId, p_organization_id: organizationId },
+  );
+  return !error;
+}
+
 /**
  * Establishes the authenticated account scope before a server-only Shot Tracker
  * RPC is called. The database repeats account, membership, entitlement, and
@@ -22,14 +30,8 @@ export async function requireCoachAccount(): Promise<CoachAccount | null> {
   if (error || !data.user?.email_confirmed_at) return null;
   const team = await loadActiveTeam(data.user);
   if (team.kind !== "ready") return null;
-  const { error: accessError } = await createAdminSupabaseClient().rpc(
-    "assert_curlcoach_access",
-    {
-      p_actor_user_id: data.user.id,
-      p_organization_id: team.team.organizationId,
-    },
-  );
-  if (accessError) return null;
+  if (!(await hasCoachAccess(data.user.id, team.team.organizationId)))
+    return null;
   return {
     userId: data.user.id,
     organizationId: team.team.organizationId,

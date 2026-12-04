@@ -24,6 +24,7 @@ import { DashboardRefresh } from "@/components/DashboardRefresh";
 import { YouTubeThumbnailUpdate } from "@/components/YouTubeThumbnailUpdate";
 import { ShotTrackerIcon } from "@/app/curlcoach/ShotTrackerBrand";
 import { DashboardFilters, DashboardSeasonSelect } from "./DashboardFilters";
+import { GameReportEmail } from "./GameReportEmail";
 import { GameActionsMenu } from "./GameActionsMenu";
 import {
   dashboardHref,
@@ -44,6 +45,7 @@ export function GamesDashboard({
   broadcasts,
   selectedEvent,
   setupWalkthrough,
+  emailGameReports = false,
 }: {
   account: AccountContext;
   accountLogo?: string | null;
@@ -57,6 +59,7 @@ export function GamesDashboard({
   broadcasts: { available: boolean; sessions: DashboardBroadcast[] };
   selectedEvent?: string;
   setupWalkthrough?: ReactNode;
+  emailGameReports?: boolean;
 }) {
   const membership = account.membership!;
   const administrator = ["owner", "team_admin"].includes(membership.role);
@@ -251,6 +254,7 @@ export function GamesDashboard({
                 seasons={seasons}
                 role={membership.role}
                 administrator={administrator}
+                emailGameReports={emailGameReports}
                 broadcast={sessions.get(game.id)}
                 current={currentGames.has(game)}
               />
@@ -308,6 +312,7 @@ function GameCard({
   seasons,
   role,
   administrator,
+  emailGameReports,
   broadcast,
   current,
 }: {
@@ -317,6 +322,7 @@ function GameCard({
   seasons: SeasonRecord[];
   role: string;
   administrator: boolean;
+  emailGameReports: boolean;
   broadcast?: DashboardBroadcast;
   current: boolean;
 }) {
@@ -519,6 +525,13 @@ function GameCard({
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}
+          {emailGameReports && (
+            <GameReportEmail
+              gameId={game.id}
+              eventId={game.eventId ?? "standalone"}
+              title={title}
+            />
+          )}
         </div>
         {administrator && (
           <GameActionsMenu>

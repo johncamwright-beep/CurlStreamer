@@ -121,7 +121,7 @@ function shootingByType(shots: AnalysisShot[]) {
   );
 }
 
-function playerPeriodStats(
+export function playerPeriodStats(
   shots: AnalysisShot[],
   byType = shootingByType(shots),
 ) {

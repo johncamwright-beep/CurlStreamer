@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   ClipAccessError,
   watchCoachPreview,
@@ -11,6 +11,11 @@ import {
 
 export function useCoachVideo(gameId?: string) {
   const buffer = useMemo(() => createPreviewBuffer(), [gameId]);
+  const ready = useSyncExternalStore(
+    buffer.subscribe,
+    buffer.fresh,
+    () => false,
+  );
   const [state, setState] = useState("Finding Studio…");
   useEffect(() => {
     if (!gameId) return;
@@ -23,7 +28,6 @@ export function useCoachVideo(gameId?: string) {
       clearTimeout(timer);
       current?.abort();
       current = null;
-      buffer.clear();
     }
     async function connect() {
       if (disposed || current || document.hidden) return;
@@ -45,10 +49,7 @@ export function useCoachVideo(gameId?: string) {
           if (controller.signal.aborted || !buffer.append(data)) return;
           lastFrame = performance.now();
           hasFrame = true;
-          if (decoded && buffer.fresh()) {
-            delay = 2000;
-            setState("Video ready");
-          } else if (!checking && !decoded) {
+          if (!checking && (!decoded || !buffer.playable())) {
             checking = true;
             const url = URL.createObjectURL(buffer.snapshot().at(-1)!.jpeg);
             const img = new Image();
@@ -59,6 +60,7 @@ export function useCoachVideo(gameId?: string) {
                 () => {
                   if (!controller.signal.aborted) {
                     decoded = true;
+                    delay = 2000;
                     buffer.confirmDecoded();
                   }
                 },
@@ -82,14 +84,16 @@ export function useCoachVideo(gameId?: string) {
           problem = error.message;
         if (error instanceof ClipAccessError) {
           retry = false;
-          if (current === controller) setState(error.message);
+          if (current === controller) {
+            buffer.clear(error);
+            setState(error.message);
+          }
         }
       } finally {
         clearInterval(watchdog);
         if (current === controller) {
           current = null;
           controller.abort();
-          if (!hasFrame || !retry) buffer.clear();
           if (retry && !disposed && !document.hidden) {
             setState(problem);
             timer = setTimeout(connect, hasFrame ? 0 : delay);
@@ -101,7 +105,8 @@ export function useCoachVideo(gameId?: string) {
     function visibility() {
       stop();
       delay = 2000;
-      if (!document.hidden) void connect();
+      if (document.hidden) setState("Recent video paused");
+      else void connect();
     }
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("online", visibility);
@@ -109,9 +114,10 @@ export function useCoachVideo(gameId?: string) {
     return () => {
       disposed = true;
       stop();
+      buffer.clear();
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("online", visibility);
     };
   }, [gameId, buffer]);
-  return { state, buffer };
+  return { state: ready ? "Video ready" : state, buffer, ready };
 }

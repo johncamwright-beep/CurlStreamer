@@ -1271,6 +1271,20 @@
 .tracker-navigation {
   flex: 0 0 auto;
 }
+.charting-video-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-inline-start: 0.4rem;
+  vertical-align: middle;
+  border: 1px solid #8397a7;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.charting-video-dot[data-ready="true"] {
+  border-color: #52df99;
+  background: #52df99;
+}
 .coach-workspace button {
   background: #153149;
   color: #e4f1ff;

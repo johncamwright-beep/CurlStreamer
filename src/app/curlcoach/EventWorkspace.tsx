@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   roster,
   shotTypes,
@@ -43,6 +43,7 @@ import {
   type TrackerResume,
 } from "@/lib/curlcoach/resume-storage";
 import CoachLab from "./CoachLab";
+import { useCoachVideo } from "./useCoachVideo";
 import { EnhancedReview, MetricsProvider, useMetrics } from "./EnhancedMetrics";
 
 import AnalysisPanels from "./AnalysisPanels";
@@ -475,6 +476,20 @@ function WorkspaceContent({
   ].includes(view);
   const event = data?.event;
   const game = event?.games.find((item) => item.id === gameId);
+  const readOnlyReason =
+    game && event && source === "streamer"
+      ? coachingReadOnlyReason(game, event.games, scheduleNow)
+      : null;
+  const videoGame =
+    open &&
+    source === "streamer" &&
+    event &&
+    (!eventId || event.id === eventId) &&
+    !readOnlyReason
+      ? game?.id
+      : undefined;
+  const coachVideo = useCoachVideo(videoGame);
+  const videoStatusId = useId();
   const seasonOptions = data?.seasons?.length
     ? data.seasons
     : data
@@ -828,8 +843,23 @@ function WorkspaceContent({
           : undefined
       }
       aria-current={primaryView === page.view ? "page" : undefined}
+      aria-describedby={
+        page.view === "Charting" && videoGame ? videoStatusId : undefined
+      }
     >
       {page.label}
+      {page.view === "Charting" && videoGame && (
+        <span
+          aria-hidden="true"
+          title={
+            coachVideo.ready
+              ? "Video buffered on this device"
+              : coachVideo.state
+          }
+          className="charting-video-dot"
+          data-ready={coachVideo.ready}
+        />
+      )}
     </a>
   ));
   const gamePicker = (
@@ -886,6 +916,13 @@ function WorkspaceContent({
       <aside className="event-sidebar">
         <div className="coach-topbar">
           <ShotTrackerBrand />
+          {videoGame && (
+            <span id={videoStatusId} className="sr-only" role="status">
+              {coachVideo.ready
+                ? "Video buffered on this device"
+                : coachVideo.state}
+            </span>
+          )}
           <nav
             className="tracker-primary-nav"
             aria-label="Shot Tracker shortcuts"
@@ -1320,12 +1357,7 @@ function WorkspaceContent({
             )}
             <div hidden={view !== "Charting"}>
               {game &&
-                (source === "sample" ||
-                  !coachingReadOnlyReason(
-                    game,
-                    event?.games ?? [],
-                    scheduleNow,
-                  )) &&
+                !readOnlyReason &&
                 (!!game.state.lineupEvents?.length ||
                   !!game.state.events.length) && (
                   <ScoringWakeLock active={open && view === "Charting"} />
@@ -1338,6 +1370,7 @@ function WorkspaceContent({
                   key={`${source}:${event.id}:${game.id}`}
                   unlocked
                   gamePicker={gamePicker}
+                  videoBuffer={coachVideo.buffer}
                   resume={drafts.current.get(
                     resumeId({ source, eventId: event.id, gameId: game.id }),
                   )}
@@ -1350,10 +1383,7 @@ function WorkspaceContent({
                     label: `${game.label} · ${game.teamName} vs ${game.opponent}`,
                     eventId: event.id,
                     gameId: game.id,
-                    readOnlyReason:
-                      source === "streamer"
-                        ? coachingReadOnlyReason(game, event.games, scheduleNow)
-                        : null,
+                    readOnlyReason,
                     roster: game.roster ?? game.state.roster,
                     initialState: game.state,
                     broadcastReview: game.broadcastReview,

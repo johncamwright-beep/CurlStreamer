@@ -61,7 +61,7 @@ import {
 import EntryOverlay from "./EntryOverlay";
 import LocalFlagCapture, { type LocalFlagHandle } from "./LocalFlagCapture";
 import CoachReplay from "./CoachReplay";
-import { useCoachVideo } from "./useCoachVideo";
+import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 import {
   EnhancedFields,
   PositiveFeedbackEntry,
@@ -108,6 +108,7 @@ function inferredDraft(
 export default function CoachLab({
   unlocked,
   gamePicker,
+  videoBuffer,
   context,
   resume,
   onResume,
@@ -115,6 +116,7 @@ export default function CoachLab({
 }: {
   unlocked: boolean;
   gamePicker?: ReactNode;
+  videoBuffer: PreviewBuffer;
   resume?: { draft: Shot; editing: string | null; current?: Shot };
   onResume?: (value: {
     draft: Shot;
@@ -143,11 +145,6 @@ export default function CoachLab({
   };
 }) {
   const [open, setOpen] = useState(unlocked);
-  const videoGame =
-    open && context?.source === "streamer" && !context.readOnlyReason
-      ? context.gameId
-      : undefined;
-  const coachVideo = useCoachVideo(videoGame);
   const [state, setState] = useState<State | null>(
     context?.initialState ?? null,
   );
@@ -1208,11 +1205,6 @@ export default function CoachLab({
                         ))}
                       </div>
                     )}
-                    {videoGame && (
-                      <small aria-label="Studio video status">
-                        {coachVideo.state}
-                      </small>
-                    )}
                     <div
                       className="tracker-quick-entry"
                       hidden={
@@ -1333,7 +1325,7 @@ export default function CoachLab({
                       >
                         <CoachReplay
                           active={entryTab === "Replay"}
-                          buffer={coachVideo.buffer}
+                          buffer={videoBuffer}
                           key={context.gameId}
                           gameId={context.gameId}
                         />
@@ -1351,7 +1343,7 @@ export default function CoachLab({
                       {context?.source === "streamer" && (
                         <>
                           <LocalFlagCapture
-                            buffer={coachVideo.buffer}
+                            buffer={videoBuffer}
                             key={`${metrics.scopeKey}:${context.gameId}:${shotKey}`}
                             ref={videoFlag}
                             gameId={context.gameId}

@@ -75,7 +75,26 @@ test.beforeAll(async () => {
             { filter: /.*/, namespace: "flag-clip-fixture" },
             () => ({
               contents: `export class ClipAccessError extends Error {}
-              export function watchCoachPreview(game,signal) {return new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));}
+              export async function watchCoachPreview(game,signal,receive) {
+                if (window.fixturePictures) {
+                  const canvas=document.createElement('canvas');
+                  const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+                  const bytes=new Uint8Array(8+jpeg.size);
+                  bytes.set(new Uint8Array(await jpeg.arrayBuffer()),8);
+                  for (const offset of [200,100,0]) {
+                    new DataView(bytes.buffer).setFloat64(0,Date.now()-offset);
+                    if (!signal.aborted) receive(bytes.buffer.slice(0));
+                  }
+                  if (!signal.aborted) {
+                    const timer=setInterval(()=>{
+                      new DataView(bytes.buffer).setFloat64(0,Date.now());
+                      receive(bytes.buffer.slice(0));
+                    },150);
+                    signal.addEventListener('abort',()=>clearInterval(timer),{once:true});
+                  }
+                }
+                if (!signal.aborted) await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+              }
               export function prepareCoachReplay() {throw Error('Unexpected rolling preview')}
               export async function captureShotFlagClip(gameId, signal) {
               const response = await fetch('/__tracker_flag_clip.mp4', { signal });
@@ -687,12 +706,19 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
   test(`Next Turn keeps the flag from ${firstAction} and retries the same flag after a lost reply`, async ({
     page,
   }) => {
-    await page.route("**/__tracker_flag_clip.mp4", (route) =>
-      route.fulfill({
+    const warm = firstAction === "Next Turn";
+    let downloads = 0;
+    await page.addInitScript(
+      (enabled) => Object.assign(window, { fixturePictures: enabled }),
+      warm,
+    );
+    await page.route("**/__tracker_flag_clip.mp4", (route) => {
+      downloads++;
+      return route.fulfill({
         path: "public/celebrations/cat-dance.mp4",
         contentType: "video/mp4",
-      }),
-    );
+      });
+    });
     const requests: string[] = [];
     const committed = new Map<
       string,
@@ -730,6 +756,21 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
 
     games = await fixture(page);
     await start(page);
+    const indicator = page
+      .getByRole("navigation", { name: "Shot Tracker shortcuts" })
+      .getByRole("link", { name: "Charting", exact: true })
+      .locator(".charting-video-dot");
+    await expect(indicator).toHaveAttribute("data-ready", String(warm));
+    if (warm) {
+      // Simulate the iPhone interrupting a warm preview while picking a flag audience.
+      await page.evaluate(() => {
+        Object.assign(window, { fixturePictures: false });
+        window.dispatchEvent(new Event("online"));
+      });
+      await expect(indicator).toHaveAttribute("data-ready", "false", {
+        timeout: 6500,
+      });
+    }
     await page.getByRole("button", { name: "Change", exact: true }).click();
     const change = page.getByRole("dialog", { name: "Change", exact: true });
     await change.getByLabel("Throwing position").selectOption("Third");
@@ -747,10 +788,20 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
     await page
       .getByRole("button", { name: "Select Flag Start", exact: true })
       .click();
+    if (warm) {
+      await expect(
+        page.getByRole("img", { name: "Selected Studio frame" }),
+      ).toBeVisible({ timeout: 1500 });
+    } else {
+      await page
+        .getByRole("button", { name: "Download clip from Studio" })
+        .click();
+    }
     await page
       .getByRole("button", { name: "Choose Start Point", exact: true })
       .click();
     const note = page.getByLabel("Flag note (optional)");
+    expect(downloads).toBe(warm ? 0 : 1);
     await note.fill("Review the weight call");
     const nextTurn = page.getByRole("button", {
       name: "Next Turn",

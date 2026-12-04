@@ -60,9 +60,11 @@ export default function RecentVideoPicker({
     capturedAt: string;
     duration: number;
     replayId?: string;
+    bufferedAge?: number;
   } | null>(null);
   const [decodedAt, setDecodedAt] = useState<number | null>(null);
   const [stage, setStage] = useState("");
+  const [offerDownload, setOfferDownload] = useState(false);
   const frozenSelection = useRef<number | null>(null);
   const snapshotNumber = useRef(0);
   const [clip, setClip] = useState<Clip | null>(null);
@@ -228,13 +230,15 @@ export default function RecentVideoPicker({
     setClip({ ...captured, url });
   }
 
-  async function capture() {
+  async function capture(download = false) {
     if (captureRequest.current) return;
     const controller = new AbortController();
     captureRequest.current = controller;
     setLoading("loading");
     setClipError("");
     setStage("");
+    setOfferDownload(false);
+    let offerTimer: ReturnType<typeof setTimeout> | undefined;
     const deadline = window.setTimeout(() => {
       if (captureRequest.current !== controller) return;
       cancelCapture();
@@ -246,8 +250,26 @@ export default function RecentVideoPicker({
       { once: true },
     );
     try {
-      if (buffer?.fresh()) {
-        const frames = buffer.snapshot();
+      let frames: PreviewFrame[] | undefined;
+      if (buffer && !replay && !download) {
+        setStage(
+          frozen || clip
+            ? "Waiting for newer footage…"
+            : "Waiting for Studio frames…",
+        );
+        offerTimer = setTimeout(() => {
+          if (!controller.signal.aborted) setOfferDownload(true);
+        }, 3500);
+        const latest =
+          frozen?.frames.at(-1)?.at ??
+          (clip ? Date.parse(clip.capturedAt) : undefined);
+        frames = await buffer.flagFrames(controller.signal, latest);
+        controller.signal.throwIfAborted();
+        setOfferDownload(false);
+      } else if (!download && buffer?.playable()) {
+        frames = buffer.snapshot();
+      }
+      if (frames) {
         try {
           let available = frames;
           let at = frames[frames.length - 1].at;
@@ -290,9 +312,16 @@ export default function RecentVideoPicker({
               capturedAt: new Date(at).toISOString(),
               duration,
               replayId,
+              bufferedAge: buffer
+                ? Math.floor(buffer.ageMs() / 1000)
+                : undefined,
             });
             return;
           }
+          setClipError(
+            "These frames are outside Studio’s replay window. Refresh recent video.",
+          );
+          return;
         } catch (error) {
           if (!controller.signal.aborted)
             setClipError(
@@ -334,7 +363,15 @@ export default function RecentVideoPicker({
             );
         }
       }
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setClipError(
+          error instanceof Error
+            ? error.message
+            : "Could not load recent video.",
+        );
     } finally {
+      clearTimeout(offerTimer);
       window.clearTimeout(deadline);
       if (captureRequest.current === controller) {
         captureRequest.current = null;
@@ -468,6 +505,11 @@ export default function RecentVideoPicker({
         </button>
       )}
       {clipError && <p role="alert">{clipError}</p>}
+      {!!frozen?.bufferedAge && frozen.bufferedAge >= 4 && (
+        <p>
+          Buffered footage ended {frozen.bufferedAge} seconds before opening.
+        </p>
+      )}
       {pickerOpen && frozen && (
         <BufferedScrubber
           key={snapshotNumber.current}
@@ -607,6 +649,17 @@ export default function RecentVideoPicker({
       <button type="button" disabled={!!loading} onClick={() => void capture()}>
         {clipError ? "Retry recent video" : "Refresh recent video"}
       </button>
+      {offerDownload && (
+        <button
+          type="button"
+          onClick={() => {
+            cancelCapture();
+            void capture(true);
+          }}
+        >
+          Download clip from Studio
+        </button>
+      )}
     </EntryOverlay>
   );
 }

@@ -158,7 +158,7 @@ if (location.pathname === '/flag-studio-fixture') {
         });
       });
       await context.route(
-        `**/__studio-${replay ? "replay" : "coach-clip"}/${gameId}/${clipId}`,
+        new RegExp(`/__studio-(?:replay|coach-clip)/${gameId}/${clipId}$`),
         (route) => {
           localReads++;
           expect(new URL(route.request().frame().url()).pathname).toBe(

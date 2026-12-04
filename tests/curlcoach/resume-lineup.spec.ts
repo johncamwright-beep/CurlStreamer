@@ -78,6 +78,12 @@ test.beforeAll(async () => {
               const response = await fetch('/__tracker_flag_clip.mp4', { signal });
               if (!response.ok) throw new Error('Fixture video offline');
               return { video: await response.blob(), duration: 12, minimum: 0, capturedAt: '2026-11-10T15:00:00.000Z' };
+            }
+            export async function captureCoachReplay(gameId, signal) {
+              return {...await captureShotFlagClip(gameId,signal),replayId:"replay-fixture"};
+            }
+            export async function sendCoachReplay(gameId,clipId,startMs) {
+              await fetch("/__tracker_replay_play",{method:"POST",body:JSON.stringify({gameId,clipId,startMs})});
             }`,
             }),
           );
@@ -586,6 +592,51 @@ test("reload preserves drafts and lineup changes never rewrite recorded players"
     .getByRole("button", { name: "Remove attempt", exact: true })
     .click();
   await expect.poll(() => games.get(gameOne)!.state.events.length).toBe(2);
+});
+
+test("Replay sends the scrubbed start and leaves the current shot in place", async ({
+  page,
+}, testInfo) => {
+  if (testInfo.project.name === "phone")
+    await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/__tracker_flag_clip.mp4", (route) =>
+    route.fulfill({
+      path: "public/celebrations/cat-dance.mp4",
+      contentType: "video/mp4",
+    }),
+  );
+  const requests: unknown[] = [];
+  let confirm!: () => void;
+  const receipt = new Promise<void>((resolve) => {
+    confirm = resolve;
+  });
+  await page.route("**/__tracker_replay_play", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await receipt;
+    return route.fulfill({ body: "ok" });
+  });
+  const games = await fixture(page);
+  await start(page);
+  await openEntryTab(page, "Replay");
+  await page.getByRole("button", { name: "Load video", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Load video" });
+  const submit = picker.getByRole("button", { name: "Send to stream" });
+  await expect(submit).toBeEnabled();
+  await picker.getByRole("slider", { name: "Replay start" }).fill("1");
+  await picker.getByRole("button", { name: "+0.25 seconds" }).click();
+  expect(requests).toEqual([]);
+  await submit.click();
+  try {
+    await openEntryTab(page, "Shot");
+  } finally {
+    confirm();
+  }
+  await openEntryTab(page, "Replay");
+  await expect(page.getByText("Replay sent to stream.")).toBeVisible();
+  expect(requests).toEqual([
+    { gameId: gameOne, clipId: "replay-fixture", startMs: 1250 },
+  ]);
+  expect(games.get(gameOne)!.state.events).toHaveLength(0);
 });
 
 test("video flag choice survives shot edits and resets after Next Turn", async ({

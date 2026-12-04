@@ -17,12 +17,14 @@ export default function FlagScrubSlider({
   last,
   time,
   description,
+  label = "Shot start",
   onSeek,
 }: {
   first: number;
   last: number;
   time: number;
   description: string;
+  label?: string;
   onSeek: (time: number) => void;
 }) {
   const drag = useRef<Drag | null>(null);
@@ -38,7 +40,7 @@ export default function FlagScrubSlider({
 
   return (
     <input
-      aria-label="Shot start"
+      aria-label={label}
       aria-valuetext={description}
       className="shot-flag-slider"
       type="range"

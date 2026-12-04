@@ -532,10 +532,12 @@ export function GameCreationForm({
         } else finishScheduling(destination, savedGameNumber);
         return;
       }
-      if (editing && body.youtube?.status === "pending") {
-        setError(
-          "The game was saved, but YouTube’s broadcast details could not be updated. Please save changes again to retry.",
-        );
+      if (editing && body.youtube && getYouTubeScheduleNotice(body.youtube)) {
+        setYouTubeNotice({
+          id: editing.id,
+          destination: "games",
+          message: getYouTubeScheduleNotice(body.youtube)!,
+        });
         setBusy(false);
         saving.current = false;
         return;
@@ -580,6 +582,12 @@ export function GameCreationForm({
     setBusy(false);
     saving.current = false;
   }
+  const youtubeNeedsRecovery =
+    !!editing &&
+    !["completed", "closed"].includes(editing.status) &&
+    youtubeEnabled &&
+    !editing.scheduledYouTubeWatchUrl &&
+    !editing.youtubeWatchUrl;
   const scheduleDisabled =
     busy || !seasonId || !scheduledInstant || !validOpponent;
   return (
@@ -794,6 +802,13 @@ export function GameCreationForm({
             </div>
             {youtubeEnabled ? (
               <>
+                {youtubeNeedsRecovery && (
+                  <p role="status" className="setup-help">
+                    This game is saved, but its YouTube watch link is not ready.
+                    Save and retry YouTube below. You do not need to recreate
+                    the game.
+                  </p>
+                )}
                 <div className="setup-youtube-fields">
                   <div className="setup-field setup-visibility">
                     {editing?.config.youtubeVisibility === "private" ? (
@@ -943,7 +958,13 @@ export function GameCreationForm({
             disabled={scheduleDisabled}
             className="btn setup-submit"
           >
-            {editing ? "Save changes" : "Schedule"}
+            {youtubeNotice && editing
+              ? "Continue to games"
+              : youtubeNeedsRecovery
+                ? "Save and retry YouTube"
+                : editing
+                  ? "Save changes"
+                  : "Schedule"}
           </button>
           {!editing && !onCreated && (
             <button

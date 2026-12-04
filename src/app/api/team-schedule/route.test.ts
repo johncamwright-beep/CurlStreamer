@@ -455,6 +455,30 @@ describe("team schedule timezone boundary", () => {
     );
   });
 
+  it("retries YouTube on the same saved game when editing a failed reservation", async () => {
+    const hierarchy = await mocks.loadTeamHierarchyData();
+    hierarchy.games[0].config = { ...config, youtubeEnabled: true };
+    mocks.provisionScheduledYouTubeBroadcast.mockResolvedValue({
+      status: "pending",
+      errorCode: "youtube_quota_exceeded",
+    });
+    const response = await POST(
+      request("updateGame", "2026-11-01", "01:30", {
+        ...config,
+        youtubeEnabled: true,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.createScheduledTeamGame).not.toHaveBeenCalled();
+    expect(mocks.provisionScheduledYouTubeBroadcast).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ gameId }),
+    );
+    expect(await response.json()).toMatchObject({
+      youtube: { status: "pending", errorCode: "youtube_quota_exceeded" },
+    });
+  });
+
   it("uses saved Public visibility when retrying watch-page preparation", async () => {
     const hierarchy = await mocks.loadTeamHierarchyData();
     hierarchy.games[0].config = {

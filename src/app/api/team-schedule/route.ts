@@ -306,7 +306,7 @@ export async function POST(request: Request) {
           !["completed", "closed"].includes(existing.status) &&
           snapshotConfig.youtubeEnabled &&
           !snapshotConfig.sharedYoutubeWatchUrl &&
-          existing.scheduledYouTubeWatchUrl
+          (existing.scheduledYouTubeWatchUrl || !existing.youtubeWatchUrl)
         ) {
           const youtube = await provisionScheduledYouTubeBroadcast(user, {
             gameId: existing.id,

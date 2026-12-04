@@ -1,3 +1,5 @@
+import { positiveFeedbackLabels } from "./flag-details";
+export { positiveFeedbackLabels } from "./flag-details";
 import { z } from "zod";
 import { allWeights, allResults, shotSubtypes } from "./shot-subtypes";
 import { releases, technicals, shotTypes, type Shot } from "./model";
@@ -78,14 +80,6 @@ export const missChoices = [
   "underswept",
   "other_observable_miss",
 ] as const;
-export const positiveFeedbackLabels: Record<string, string> = {
-  individual_good_adjustment: "Individual · Good adjustment",
-  individual_good_delivery_fix: "Individual · Good delivery fix",
-  team_great_communication: "Team · Great communication",
-  team_good_line_call: "Team · Good line call",
-  team_good_sweep: "Team · Good sweep",
-  team_good_weight_judgement: "Team · Good weight judgement",
-};
 export const catalogue: Record<string, Field> = {
   positiveFeedback: {
     ...field(

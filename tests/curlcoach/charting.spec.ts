@@ -1,4 +1,4 @@
-import { openEntryTab } from "./entry-tabs";
+import { openEntryTab, openGameAction } from "./entry-tabs";
 import { expect, test } from "@playwright/test";
 // Shared tabbed entry regression coverage; phone and desktop layout is exercised in mobile-entry.spec.ts.
 test.use({ viewport: { width: 820, height: 1180 } });
@@ -18,7 +18,7 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
     .fill("curlcoach-e2e-only-key-thirty-two-characters");
   await page.getByRole("button", { name: "Unlock lab" }).click();
   await expect(
-    page.getByRole("button", { name: /^(Start Charting|Edit lineup)$/ }),
+    page.getByRole("button", { name: /^(Start Charting|Next Turn)$/ }),
   ).toBeVisible();
   if (
     await page
@@ -107,9 +107,7 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
     .getByRole("dialog")
     .getByRole("link", { name: "Charting", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Technical");
   await expect(
@@ -131,9 +129,7 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
       includeHidden: true,
     }),
   ).toHaveValue("2");
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   await attempt.getByRole("button", { name: "Edit", exact: true }).click();
   await openEntryTab(page, "Execution");
   await page.getByLabel("Numeric grade").selectOption("0");
@@ -148,18 +144,14 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByLabel("End", { exact: true }).fill("3");
   await page.getByRole("button", { name: "Close Change", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Resume tracking", exact: true })
-    .click();
+  await openGameAction(page, "Resume tracking");
   await openEntryTab(page, "Execution");
   await expect(page.getByLabel("Numeric grade")).toHaveValue("0");
   await expect(
     page.getByRole("region", { name: "Current shot context" }),
   ).toContainText("End 20");
   await expect(page.getByText("Every shot tells a story.")).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -174,20 +166,24 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   await page
     .getByRole("button", { name: "Close Recorded shots", exact: true })
     .click();
+  await page
+    .getByRole("button", { name: "Close Game info", exact: true })
+    .click();
   await page.reload();
   await expect(attempt).toHaveCount(0);
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByLabel("End", { exact: true }).fill("19");
+  await page.getByLabel("Stone", { exact: true }).selectOption("1");
   await page
     .getByRole("dialog", { name: "Change", exact: true })
     .getByRole("button", { name: "Done", exact: true })
     .click();
   await page.getByRole("tab", { name: "Shot Flags", exact: true }).click();
   await openEntryTab(page, "Shot Flags");
-  await page.getByLabel("Flag shot for review").selectOption("yes");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
   await expect(page.getByLabel("Go back (seconds)")).toHaveCount(0);
   await openEntryTab(page, "Shot Flags");
-  await page.getByLabel("Private coaching note").fill("Review the line call");
+  await page.getByLabel("Miss note").fill("Review the line call");
   await openEntryTab(page, "Shot");
   await openEntryTab(page, "Shot");
   await page
@@ -199,14 +195,6 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   await expect(
     page.getByRole("combobox", { name: "Turn / target", exact: true }),
   ).toHaveValue("CW C IO");
-  await page.getByRole("button", { name: "Change", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "Stone", exact: true, includeHidden: true })
-    .selectOption("1");
-  await page
-    .getByRole("dialog", { name: "Change", exact: true })
-    .getByRole("button", { name: "Done", exact: true })
-    .click();
   await openEntryTab(page, "Shot");
   await page
     .getByRole("combobox", { name: "Shot type", exact: true })
@@ -251,10 +239,10 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
     ).toHaveValue("");
   }
   await openEntryTab(page, "Shot Flags");
-  await expect(page.getByLabel("Flag shot for review")).toHaveValue("no");
-  await page
-    .getByRole("button", { name: "Flagged shots", exact: true })
-    .click();
+  await expect(
+    page.getByRole("switch", { name: "Flag shot for review" }),
+  ).not.toBeChecked();
+  await openGameAction(page, "Flagged shots");
   await expect(
     page.getByRole("region", { name: "Game review summary" }),
   ).toContainText("Review the line call");
@@ -263,6 +251,9 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
   ).toContainText("No recording is linked to this game yet.");
   await page
     .getByRole("button", { name: "Close Flagged shots", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Close Game info", exact: true })
     .click();
   const recordedWorkspace = await (
     await page.request.get(
@@ -299,9 +290,7 @@ test("scoped local lab charts, corrects and audits a synthetic shot", async ({
     path: `test-results/compact-scoring-${testInfo.project.name}.png`,
     fullPage: true,
   });
-  await page
-    .getByRole("button", { name: "Recorded shots", exact: true })
-    .click();
+  await openGameAction(page, "Recorded shots");
   for (let i = 0; i < 2; i++) {
     await page
       .locator(".coach-attempt")

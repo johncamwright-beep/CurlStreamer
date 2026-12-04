@@ -1,3 +1,4 @@
+import { reportFlagSections } from "./report-flag-sections";
 import { expect, it } from "vitest";
 import {
   parseReviewTime,
@@ -166,4 +167,73 @@ it("overrides timing and notes for only the matching player's flag, including cl
   expect(
     withReportFlags({ ...packet, audience: "team" }, event).reports[0].flags,
   ).toBeUndefined();
+});
+
+it("keeps legacy, miss and highlight notes in their own report sections and audiences", () => {
+  const event = sampleEvent("shorty-example");
+  const game = event.games[0];
+  event.games = [game];
+  game.state.events = [];
+  game.broadcastReview = {
+    url: "https://youtu.be/abcdefghijk",
+    startedAt: "2026-11-10T15:00:00Z",
+  };
+  const base = {
+    playerId: null,
+    playerName: null,
+    selectedAt: "2026-11-10T15:00:30Z",
+    audience: "team" as const,
+  };
+  game.standaloneReviews = [
+    { ...base, id: crypto.randomUUID(), note: "Legacy" },
+    {
+      ...base,
+      id: crypto.randomUUID(),
+      flagDetails: { kind: "miss" },
+      note: "Overcurled",
+    },
+    {
+      ...base,
+      id: crypto.randomUUID(),
+      flagDetails: { kind: "highlight", positiveFeedback: ["team_good_sweep"] },
+      note: "Great sweeping",
+    },
+    {
+      ...base,
+      id: crypto.randomUUID(),
+      audience: "player",
+      playerId: "alex",
+      playerName: "Alex",
+      flagDetails: { kind: "highlight", hasVideo: false },
+      note: "Great release",
+    },
+  ];
+  const team = withReportFlags(
+    { audience: "team", reports: [{}] } as ReportPacket,
+    event,
+  ).reports[0].flags;
+  const blocks = reportFlagSections(team);
+  expect(
+    blocks.map((b) =>
+      b.kind === "heading" ? b.title : b.kind === "flag" ? b.flag.note : null,
+    ),
+  ).toEqual([
+    "Flagged shots",
+    "Legacy",
+    "Flagged misses",
+    "Overcurled",
+    "Highlights",
+    "Great sweeping",
+  ]);
+  expect(blocks.at(-1)).toMatchObject({
+    kind: "flag",
+    flag: {
+      type: expect.stringContaining("Good sweep"),
+      url: expect.stringContaining("t=23s"),
+    },
+  });
+  expect(reportFlagSections(playerReportFlags(event, "alex"))).toMatchObject([
+    { title: "Highlights" },
+    { flag: { note: "Great release", url: null } },
+  ]);
 });

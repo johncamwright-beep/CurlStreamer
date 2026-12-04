@@ -334,52 +334,6 @@ export function ValueField({
   );
 }
 
-export function PositiveFeedbackEntry({
-  value,
-  onChange,
-}: {
-  value: Supplement;
-  onChange: (s: Supplement) => void;
-}) {
-  return (
-    <div className="enhanced-miss-rows">
-      <ValueField
-        name="positiveFeedback"
-        field={catalogue.positiveFeedback}
-        values={value.values}
-        optionLabels={positiveFeedbackLabels}
-        onChange={(values) =>
-          onChange(
-            changeObservation(
-              value,
-              "positiveFeedback",
-              values.positiveFeedback,
-            ),
-          )
-        }
-      />
-      <label>
-        Positive feedback note (optional)
-        <textarea
-          aria-label="Positive feedback note"
-          rows={2}
-          maxLength={1000}
-          value={String(value.values.positiveFeedbackNote ?? "")}
-          onChange={(e) =>
-            onChange(
-              changeObservation(
-                value,
-                "positiveFeedbackNote",
-                e.target.value || undefined,
-              ),
-            )
-          }
-        />
-      </label>
-    </div>
-  );
-}
-
 export function EnhancedFields({
   value,
   onChange,

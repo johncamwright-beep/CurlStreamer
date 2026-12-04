@@ -150,7 +150,7 @@ test("broadcast flags open the same timed link in scoring, game review and miss 
     page.getByRole("region", { name: "Current shot context", exact: true }),
   ).toBeVisible();
   const gameControls = page.getByRole("button", {
-    name: "Game controls",
+    name: "Game info",
     exact: true,
   });
   const nestedControls = await gameControls.isVisible();
@@ -167,7 +167,7 @@ test("broadcast flags open the same timed link in scoring, game review and miss 
     .click();
   if (nestedControls)
     await page
-      .getByRole("button", { name: "Close Game controls", exact: true })
+      .getByRole("button", { name: "Close Game info", exact: true })
       .click();
   for (const name of ["Game analysis", "Miss Analysis"]) {
     await page

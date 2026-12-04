@@ -1,3 +1,4 @@
+import { flagDetailsSchema } from "./flag-details";
 import { z } from "zod";
 import {
   videoReviewSchema,
@@ -17,6 +18,7 @@ export type StandaloneShotContext = z.infer<typeof standaloneShotContextSchema>;
 export const standaloneReviewSchema = z.object({
   id: z.uuid(),
   audience: z.enum(["player", "team"]),
+  flagDetails: flagDetailsSchema.optional(),
   playerId: z.string().nullable(),
   playerName: z.string().nullable(),
   note: z.string().max(4000),
@@ -29,6 +31,13 @@ export function standaloneReviewVideo(
   review: StandaloneReview,
   broadcast?: BroadcastReview,
 ) {
+  if (review.flagDetails?.hasVideo === false && !review.videoReview)
+    return {
+      url: "",
+      positionSeconds: null,
+      lookBackSeconds: 0,
+      estimated: false,
+    };
   const { videoReview } = withBroadcastReview(
     {
       flaggedAt: review.selectedAt,

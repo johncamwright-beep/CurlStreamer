@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   roster,
   shotTypes,
@@ -43,6 +43,7 @@ import {
   type TrackerResume,
 } from "@/lib/curlcoach/resume-storage";
 import CoachLab from "./CoachLab";
+import { useCoachVideo } from "./useCoachVideo";
 import { EnhancedReview, MetricsProvider, useMetrics } from "./EnhancedMetrics";
 
 import AnalysisPanels from "./AnalysisPanels";
@@ -475,6 +476,23 @@ function WorkspaceContent({
   ].includes(view);
   const event = data?.event;
   const game = event?.games.find((item) => item.id === gameId);
+  const readOnlyReason =
+    game && event && source === "streamer"
+      ? coachingReadOnlyReason(game, event.games, scheduleNow)
+      : null;
+  const videoGame =
+    open &&
+    source === "streamer" &&
+    event &&
+    (!eventId || event.id === eventId) &&
+    !readOnlyReason
+      ? game?.id
+      : undefined;
+  const coachVideo = useCoachVideo(videoGame);
+  const videoStatusId = useId();
+  const [gameActionsHost, setGameActionsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
   const seasonOptions = data?.seasons?.length
     ? data.seasons
     : data
@@ -828,12 +846,28 @@ function WorkspaceContent({
           : undefined
       }
       aria-current={primaryView === page.view ? "page" : undefined}
+      aria-describedby={
+        page.view === "Charting" && videoGame ? videoStatusId : undefined
+      }
     >
       {page.label}
+      {page.view === "Charting" && videoGame && (
+        <span
+          aria-hidden="true"
+          title={
+            coachVideo.ready
+              ? "Video buffered on this device"
+              : coachVideo.state
+          }
+          className="charting-video-dot"
+          data-ready={coachVideo.ready}
+        />
+      )}
     </a>
   ));
   const gamePicker = (
-    <EntryOverlay title="Change game">
+    <details className="charting-game-picker">
+      <summary>Change game</summary>
       <div className="coach-entry-grid">
         <label>
           Event
@@ -879,13 +913,30 @@ function WorkspaceContent({
           </select>
         </label>
       </div>
-    </EntryOverlay>
+    </details>
+  );
+  const refreshButton = (
+    <button
+      aria-label="Refresh event"
+      title="Refresh event"
+      disabled={busy}
+      onClick={() => void refresh()}
+    >
+      <span aria-hidden="true">↻</span>
+    </button>
   );
   return (
     <div className="coach-workspace">
       <aside className="event-sidebar">
         <div className="coach-topbar">
           <ShotTrackerBrand />
+          {videoGame && (
+            <span id={videoStatusId} className="sr-only" role="status">
+              {coachVideo.ready
+                ? "Video buffered on this device"
+                : coachVideo.state}
+            </span>
+          )}
           <nav
             className="tracker-primary-nav"
             aria-label="Shot Tracker shortcuts"
@@ -965,16 +1016,31 @@ function WorkspaceContent({
               </a>
             )}
           </div>
-          {open && (
-            <button
-              aria-label="Refresh event"
-              title="Refresh event"
-              disabled={busy}
-              onClick={() => void refresh()}
-            >
-              <span aria-hidden="true">↻</span>
-            </button>
-          )}
+          {open &&
+            (view === "Charting" ? (
+              <div className="charting-header-actions">
+                <EntryOverlay
+                  title="Game info"
+                  key={`${source}:${event?.id}:${game?.id}`}
+                >
+                  {game && event && (
+                    <div className="charting-game-details">
+                      <strong>
+                        {game.teamName} vs {game.opponent}
+                      </strong>
+                      <p>
+                        {event.name} · {game.label}
+                      </p>
+                    </div>
+                  )}
+                  {gamePicker}
+                  <div ref={setGameActionsHost} />
+                </EntryOverlay>
+                {refreshButton}
+              </div>
+            ) : (
+              refreshButton
+            ))}
           {open && view !== "Charting" && (
             <div className="event-selectors event-filter-bar">
               {mode === "lab" && (
@@ -1289,7 +1355,6 @@ function WorkspaceContent({
         ) : !event || (eventId && event.id !== eventId) ? (
           <section className="event-card" hidden={view === "Event reports"}>
             <h2>{error ? "Event data is unavailable" : "Loading event…"}</h2>
-            {view === "Charting" && data && gamePicker}
             {error && (
               <>
                 <p>{error}</p>
@@ -1320,12 +1385,7 @@ function WorkspaceContent({
             )}
             <div hidden={view !== "Charting"}>
               {game &&
-                (source === "sample" ||
-                  !coachingReadOnlyReason(
-                    game,
-                    event?.games ?? [],
-                    scheduleNow,
-                  )) &&
+                !readOnlyReason &&
                 (!!game.state.lineupEvents?.length ||
                   !!game.state.events.length) && (
                   <ScoringWakeLock active={open && view === "Charting"} />
@@ -1337,7 +1397,8 @@ function WorkspaceContent({
                 <CoachLab
                   key={`${source}:${event.id}:${game.id}`}
                   unlocked
-                  gamePicker={gamePicker}
+                  gameActionsHost={gameActionsHost}
+                  videoBuffer={coachVideo.buffer}
                   resume={drafts.current.get(
                     resumeId({ source, eventId: event.id, gameId: game.id }),
                   )}
@@ -1347,13 +1408,9 @@ function WorkspaceContent({
                   }
                   context={{
                     source,
-                    label: `${game.label} · ${game.teamName} vs ${game.opponent}`,
                     eventId: event.id,
                     gameId: game.id,
-                    readOnlyReason:
-                      source === "streamer"
-                        ? coachingReadOnlyReason(game, event.games, scheduleNow)
-                        : null,
+                    readOnlyReason,
                     roster: game.roster ?? game.state.roster,
                     initialState: game.state,
                     broadcastReview: game.broadcastReview,
@@ -1376,7 +1433,6 @@ function WorkspaceContent({
                   ) : (
                     <p>No games in this event.</p>
                   )}
-                  {gamePicker}
                 </section>
               )}
             </div>

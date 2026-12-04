@@ -2,6 +2,7 @@
 export type PreviewFrame = { at: number; jpeg: Blob };
 export type PreviewBuffer = ReturnType<typeof createPreviewBuffer>;
 export const previewFreshMs = 3500;
+const previewHistoryMs = 120_000;
 const maxFrameBytes = 48 * 1024;
 let picture: { gameId: string; image: HTMLImageElement; at: number } | null =
   null;
@@ -68,22 +69,64 @@ export function createPreviewBuffer() {
   let bytes = 0;
   let receivedAt = -Infinity;
   let decoded = false;
-  function clear() {
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  let accessError: Error | undefined;
+  const changes = new EventTarget();
+  const ageMs = () => performance.now() - receivedAt;
+  const playable = () =>
+    decoded && frames.length >= 2 && ageMs() < previewHistoryMs;
+  function updateAge() {
+    const age = ageMs();
+    if (age >= previewHistoryMs) return clear();
+    changes.dispatchEvent(new Event("change"));
+    const next = age < previewFreshMs ? previewFreshMs : previewHistoryMs;
+    expiry = setTimeout(updateAge, Math.ceil(next - age));
+  }
+  function clear(error?: Error) {
+    clearTimeout(expiry);
+    expiry = undefined;
     frames = [];
     bytes = 0;
     receivedAt = -Infinity;
     decoded = false;
+    accessError = error;
+    changes.dispatchEvent(new Event("change"));
   }
   return {
     clear,
+    ageMs,
+    playable,
+    fresh: () => playable() && ageMs() < previewFreshMs,
+    subscribe(listener: () => void) {
+      changes.addEventListener("change", listener);
+      return () => changes.removeEventListener("change", listener);
+    },
     confirmDecoded: () => {
       decoded = true;
+      changes.dispatchEvent(new Event("change"));
     },
-    fresh: () =>
-      decoded &&
-      frames.length >= 2 &&
-      performance.now() - receivedAt < previewFreshMs,
     snapshot: () => frames.slice(),
+    // Freeze local footage on open. A refresh can wait for a newer Studio timestamp.
+    flagFrames(signal: AbortSignal, newerThan = -Infinity) {
+      return new Promise<PreviewFrame[]>((resolve, reject) => {
+        function cleanup() {
+          changes.removeEventListener("change", check);
+          signal.removeEventListener("abort", check);
+        }
+        function check() {
+          if (signal.aborted || accessError) {
+            cleanup();
+            reject(signal.aborted ? signal.reason : accessError);
+          } else if (playable() && frames[frames.length - 1].at > newerThan) {
+            cleanup();
+            resolve(frames.slice());
+          }
+        }
+        changes.addEventListener("change", check);
+        signal.addEventListener("abort", check, { once: true });
+        check();
+      });
+    },
     append(data: ArrayBuffer) {
       if (
         !(data instanceof ArrayBuffer) ||
@@ -101,23 +144,30 @@ export function createPreviewBuffer() {
         view.getUint16(data.byteLength - 2) !== 0xffd9
       )
         return false;
-      const last = frames.at(-1);
-      if (last && at <= last.at) return false;
-      if (last && at - last.at > previewFreshMs) {
+      if (ageMs() >= previewHistoryMs && frames.length) {
         frames = [];
         bytes = 0;
       }
+      const last = frames.at(-1);
+      if (last && at <= last.at) return false;
       const jpeg = new Blob([data.slice(8)], { type: "image/jpeg" });
       frames.push({ at, jpeg });
       bytes += jpeg.size;
       while (
         frames.length > 1 &&
-        (at - frames[0].at > 120_000 ||
+        (at - frames[0].at > previewHistoryMs ||
           bytes > 24 * 1024 * 1024 ||
           frames.length > 1250)
       )
         bytes -= frames.shift()!.jpeg.size;
+      if (ageMs() >= previewFreshMs) {
+        clearTimeout(expiry);
+        expiry = undefined;
+      }
       receivedAt = performance.now();
+      expiry ??= setTimeout(updateAge, previewFreshMs);
+      accessError = undefined;
+      changes.dispatchEvent(new Event("change"));
       return true;
     },
   };

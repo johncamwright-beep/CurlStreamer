@@ -30,6 +30,7 @@ export type ReportFlag = {
   note: string;
   url: string | null;
   estimated: boolean;
+  flagDetails?: import("./flag-details").FlagDetails;
 };
 export function parseReviewTime(value: string): number | null {
   if (!/^\d{1,3}:\d{2}(?::\d{2})?$/.test(value.trim())) return null;
@@ -70,6 +71,7 @@ function reportFlags(
         stone: shot.stone,
         type: shot.type ?? "Shot",
         note: shot.note,
+        flagDetails: shot.flagDetails,
         url: reviewLink(shot.videoReview) ?? recordingLink(shot.videoReview),
         estimated: !!shot.videoReview?.estimated,
       })),
@@ -87,10 +89,14 @@ function reportFlags(
           shotId: review.id,
           game: game.label + " · vs " + game.opponent,
           shooter: review.playerName ?? undefined,
-          end: null,
-          stone: null,
-          type: "Video review",
+          end: review.shotContext?.end ?? null,
+          stone: review.shotContext?.shot ?? null,
+          type:
+            review.flagDetails?.hasVideo === false
+              ? "Coaching note"
+              : "Video review",
           note: review.note,
+          flagDetails: review.flagDetails,
           url: reviewLink(video) ?? recordingLink(video),
           estimated: !!video?.estimated,
         };

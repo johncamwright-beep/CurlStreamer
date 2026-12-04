@@ -144,6 +144,11 @@ export async function POST(request: Request) {
           p_name: player?.name ?? null,
           p_note: review.notes,
           p_selected: review.selectedAt,
+          ...(review.flagDetails && {
+            p_flag: review.flagDetails,
+            p_end: null,
+            p_shot: null,
+          }),
           ...(review.shotContext && {
             p_end: review.shotContext.end,
             p_shot: review.shotContext.shot,

@@ -114,10 +114,12 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
   await page
     .getByLabel("Private coaching note")
     .fill("Mobile tab preservation");
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  const flagAudience = page.getByLabel("Flag audience");
-  await expect(flagAudience).toHaveValue("player");
-  await flagAudience.selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  const flagAudience = page.getByRole("group", { name: "Flag audience" });
+  await expect(
+    flagAudience.getByRole("button", { name: /^Player/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await flagAudience.getByRole("button", { name: "Team" }).click();
   await page
     .getByRole("tab", { name: "Shot Flags", exact: true })
     .press("Home");
@@ -173,7 +175,7 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
     page.locator(".coach-scoring [role=status]").first(),
   ).toContainText("Saved.");
   const gameControls = page.getByRole("button", {
-    name: "Game controls",
+    name: "Game info",
     exact: true,
   });
   if (await gameControls.isVisible()) await gameControls.click();
@@ -181,7 +183,7 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
     .getByRole("button", { name: "Resume tracking", exact: true })
     .click();
   const closeControls = page.getByRole("button", {
-    name: "Close Game controls",
+    name: "Close Game info",
     exact: true,
   });
   if (await closeControls.isVisible()) await closeControls.click();
@@ -194,8 +196,10 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
   await page.getByRole("tab", { name: "Technical", exact: true }).click();
   await expect(page.getByLabel("Line", { exact: true })).toHaveValue("Wide");
   await page.getByRole("tab", { name: "Shot Flags", exact: true }).click();
-  await expect(flagAudience).toHaveValue("team");
-  await expect(page.getByLabel("Note for team report")).toHaveValue(
+  await expect(
+    flagAudience.getByRole("button", { name: "Team" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Miss note")).toHaveValue(
     "Mobile tab preservation",
   );
   await page

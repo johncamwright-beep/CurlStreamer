@@ -115,11 +115,13 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await expect(page.getByLabel("Laptop address")).toHaveCount(0);
   await expect(page.getByLabel("Pairing code")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save Flag" })).toHaveCount(0);
-  await page.getByLabel("Flag shot for review").selectOption("yes");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
   await expect.poll(mediaRequests).toBe(1);
-  await page.getByLabel("Flag audience").selectOption("player");
+  await expect(
+    page.getByRole("button", { name: "Player · Alex" }),
+  ).toHaveAttribute("aria-pressed", "true");
   const player = page.getByRole("combobox", { name: "Player", exact: true });
-  await player.selectOption("sam");
+  await expect(player).toHaveCount(0);
 
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
@@ -155,10 +157,9 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await expect(page.getByText("Start point selected")).toBeVisible();
   expect(writes).toHaveLength(0);
 
-  const audience = page.getByLabel("Flag audience");
-  await audience.selectOption("");
-  await expect(select).toBeHidden();
-  await audience.selectOption("player");
+  const audience = page.getByRole("group", { name: "Flag audience" });
+  await audience.getByRole("button", { name: "Team" }).click();
+  await audience.getByRole("button", { name: "Player · Alex" }).click();
   await select.click();
   await expect(video).toHaveJSProperty("currentTime", 1);
   await picker
@@ -167,7 +168,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await picker.getByRole("button", { name: "Close Select Flag Start" }).click();
   expect(mediaRequests()).toBe(2);
   await page
-    .getByLabel("Flag note (optional)")
+    .getByLabel("Miss note (optional)")
     .fill("Good line through the port");
   const finalize = page.getByRole("button", {
     name: "Save Flag",
@@ -177,7 +178,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await expect(page.getByRole("status")).toContainText(
     "Your selection and note are kept",
   );
-  await expect(page.getByLabel("Flag note (optional)")).toHaveValue(
+  await expect(page.getByLabel("Miss note (optional)")).toHaveValue(
     "Good line through the port",
   );
   await finalize.click();
@@ -187,7 +188,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   const playerFlag = JSON.parse(writes[1]);
   expect(playerFlag).toMatchObject({
     shotId: null,
-    playerId: "sam",
+    playerId: "alex",
     review: {
       gameId,
       audience: "player",
@@ -201,8 +202,11 @@ test("chooses a local flag start and retries only the same flag metadata", async
   expect(playerFlag.review.video).toBeUndefined();
   expect(playerFlag.review.shotContext).toBeUndefined();
 
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   await expect(player).toHaveCount(0);
   await select.click();
   await expect(choose).toBeEnabled();
@@ -251,8 +255,11 @@ test("fine scrubbing keeps the last drag position and exposes the full clip", as
     });
   });
   const { writes } = await captureFixture(page, undefined, 120);
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(choose).toBeEnabled();
@@ -382,8 +389,11 @@ test("a stalled seek near the end falls back on the same clip", async ({
     });
   });
   const { mediaRequests } = await captureFixture(page);
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(video).toHaveAttribute("src", /^blob:/);
@@ -407,14 +417,17 @@ test("reload requests a fresh clip from a working picker and keeps the flag note
   page,
 }) => {
   const { mediaRequests } = await captureFixture(page);
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(choose).toBeEnabled();
   const first = await video.getAttribute("src");
   await choose.click();
-  await page.getByLabel("Flag note (optional)").fill("Watch the takeout");
+  await page.getByLabel("Miss note (optional)").fill("Watch the takeout");
 
   await select.click();
   await expect(video).toHaveAttribute("src", first!);
@@ -423,7 +436,7 @@ test("reload requests a fresh clip from a working picker and keeps the flag note
   await expect(video).not.toHaveAttribute("src", first!);
   expect(mediaRequests()).toBe(2);
   await choose.click();
-  await expect(page.getByLabel("Flag note (optional)")).toHaveValue(
+  await expect(page.getByLabel("Miss note (optional)")).toHaveValue(
     "Watch the takeout",
   );
 });
@@ -455,8 +468,11 @@ test("a browser that blocks autoplay can load the same clip with a tap", async (
     };
   });
   const { mediaRequests } = await captureFixture(page);
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(video).toHaveAttribute("src", /^blob:/);
@@ -484,8 +500,11 @@ test("an invalid clip waits for an explicit reload before transferring again", a
       return true;
     },
   );
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose } = startPicker(page);
   await select.click();
   opened();
@@ -517,8 +536,11 @@ test("retries one failed transfer and cancels the retry when the picker closes",
       return false;
     },
   );
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(picker.getByRole("status")).toHaveText("Retrying recent video…");
@@ -549,8 +571,11 @@ test("a transfer timeout offers reload without starting another long transfer", 
       return true;
     },
   );
-  await page.getByLabel("Flag shot for review").selectOption("yes");
-  await page.getByLabel("Flag audience").selectOption("team");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page
+    .getByRole("group", { name: "Flag audience" })
+    .getByRole("button", { name: "Team", exact: true })
+    .click();
   const { select, picker, choose } = startPicker(page);
   await select.click();
   await expect.poll(mediaRequests).toBe(1);
@@ -564,4 +589,37 @@ test("a transfer timeout offers reload without starting another long transfer", 
   await picker.getByRole("button", { name: "Retry recent video" }).click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
+});
+
+test("keeps a highlight's feedback and note with the current player without inventing a video link", async ({
+  page,
+}) => {
+  const { writes } = await captureFixture(page);
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await expect(
+    page.getByRole("button", { name: "Miss", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Miss note (optional)").fill("Miss draft");
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByLabel("Team · Good sweep").check();
+  await page.getByLabel("Highlight note (optional)").fill("Saved the line");
+  await page.getByRole("button", { name: "Miss", exact: true }).click();
+  await expect(page.getByLabel("Miss note (optional)")).toHaveValue(
+    "Miss draft",
+  );
+  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByRole("button", { name: "Save Flag", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(JSON.parse(writes[0])).toMatchObject({
+    playerId: "alex",
+    review: {
+      audience: "player",
+      notes: "Saved the line",
+      flagDetails: {
+        kind: "highlight",
+        hasVideo: false,
+        positiveFeedback: ["team_good_sweep"],
+      },
+    },
+  });
 });

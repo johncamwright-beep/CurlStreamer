@@ -164,9 +164,7 @@ test("flagged-shot menu retains filters and shows one timestamped link per flag"
       .getByRole("button", { name: "Flagged shots", exact: true })
       .isVisible())
   )
-    await page
-      .getByRole("button", { name: "Game controls", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Game info", exact: true }).click();
   await page
     .getByRole("button", { name: "Flagged shots", exact: true })
     .click();

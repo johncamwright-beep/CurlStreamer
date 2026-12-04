@@ -1,3 +1,4 @@
+import { reportFlagSections } from "./report-flag-sections";
 import {
   playerEventWindow,
   type EventPerformancePoint,
@@ -102,9 +103,6 @@ export function playerScorecardBlocks(
     heading("Next practice");
     blocks.push({ kind: "text", value: practice, size: 9, muted: false });
   }
-  if (report.flags?.length) {
-    heading("Flagged shots");
-    for (const flag of report.flags) blocks.push({ kind: "flag", flag });
-  }
+  blocks.push(...reportFlagSections(report.flags));
   return blocks;
 }

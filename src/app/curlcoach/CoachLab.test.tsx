@@ -5,6 +5,7 @@ import { emptyState, setLineup, type State } from "@/lib/curlcoach/model";
 
 vi.stubGlobal("React", React);
 import CoachLab from "./CoachLab";
+import { createPreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 
 function state(status: "open" | "closed", roster: State["roster"]): State {
   return {
@@ -39,6 +40,7 @@ function render(
   return renderToStaticMarkup(
     <CoachLab
       unlocked
+      videoBuffer={createPreviewBuffer()}
       context={{
         source: "streamer",
         eventId: "00000000-0000-4000-8000-000000000003",

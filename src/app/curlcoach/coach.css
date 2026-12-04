@@ -526,6 +526,104 @@
   margin-bottom: 16px;
   padding-bottom: 12px;
 }
+.charting-header-actions {
+  grid-column: -2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.charting-header-actions > .entry-overlay > button > span:last-child {
+  display: none;
+}
+.charting-game-details p {
+  margin: 4px 0 12px;
+}
+.charting-game-picker summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  min-height: 44px;
+  border: 1px solid #34536c;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.chart-flag-controls {
+  display: grid;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+.coach-workspace button.chart-flag-switch {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
+.chart-flag-switch > span {
+  width: 42px;
+  height: 24px;
+  border-radius: 12px;
+  padding: 3px;
+  background: #476075;
+  flex: none;
+}
+.chart-flag-switch > span::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.chart-flag-switch[aria-checked="true"] > span {
+  background: #007d83;
+}
+.chart-flag-switch[aria-checked="true"] > span::before {
+  transform: translateX(18px);
+}
+.chart-flag-audience {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(70px, 1fr);
+  gap: 2px;
+}
+.coach-workspace .chart-flag-audience button {
+  margin: 0;
+  min-height: 44px;
+}
+.coach-workspace .chart-flag-audience button[aria-pressed="true"] {
+  border-color: #65c9ff;
+  background: #1e4865;
+  color: white;
+}
+.chart-flag-audience[aria-label="Flag type"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chart-flag-feedback {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 4px;
+}
+.coach-workspace .chart-flag-feedback label {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+  min-height: 44px;
+}
+.coach-workspace .chart-flag-feedback input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  flex: none;
+}
+.tracker-entry-notes:has(
+    [data-standalone-flag] [role="switch"][aria-checked="true"]
+  )
+  .tracker-shot-note {
+  display: none;
+}
 .shot-flag-video {
   display: block;
   width: 100%;
@@ -1271,6 +1369,20 @@
 .tracker-navigation {
   flex: 0 0 auto;
 }
+.charting-video-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-inline-start: 0.4rem;
+  vertical-align: middle;
+  border: 1px solid #8397a7;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.charting-video-dot[data-ready="true"] {
+  border-color: #52df99;
+  background: #52df99;
+}
 .coach-workspace button {
   background: #153149;
   color: #e4f1ff;
@@ -1658,16 +1770,6 @@
     grid-column: 3;
     grid-row: 1;
   }
-  .coach-scoring > header.coach-panel {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 16px;
-    padding: 12px 18px;
-  }
-  .coach-scoring > header.coach-panel h2 {
-    margin: 0;
-  }
   .coach-session-actions button {
     margin-top: 0;
   }
@@ -1834,26 +1936,6 @@
   display: none !important;
 }
 @media (min-width: 0px) {
-  .coach-scoring > header.coach-panel {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px;
-    margin-bottom: 10px;
-  }
-  .coach-scoring > header.coach-panel h2 {
-    font-size: 15px;
-    margin: 0;
-  }
-  .coach-scoring > header.coach-panel > .entry-overlay {
-    flex: 0 0 auto;
-  }
-  .coach-scoring > header.coach-panel > .entry-overlay > button {
-    padding: 8px;
-    min-height: 44px;
-    font-size: 12px;
-  }
   .tracker-entry-layout {
     gap: 8px;
   }
@@ -1971,13 +2053,6 @@
   }
   .coach-workspace .coach-scoring .tracker-entry-panel {
     margin-top: 10px;
-  }
-  .coach-scoring > header.coach-panel > .entry-overlay > button strong {
-    font-size: 0;
-  }
-  .coach-scoring > header.coach-panel > .entry-overlay > button strong::after {
-    content: "More";
-    font-size: 12px;
   }
 }
 

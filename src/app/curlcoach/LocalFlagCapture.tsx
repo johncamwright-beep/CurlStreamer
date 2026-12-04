@@ -10,9 +10,10 @@ import {
 import { captureShotFlagClip } from "@/lib/curlcoach/shot-flag-clip";
 import type { StandaloneShotContext } from "@/lib/curlcoach/standalone-review";
 import RecentVideoPicker from "./RecentVideoPicker";
+import ShotFlagControls, { type FlagAudience } from "./ShotFlagControls";
+import type { FlagDetails } from "@/lib/curlcoach/flag-details";
 import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 
-type Audience = "" | "team" | "player";
 type StartPoint = { time: number; selectedAt: string; capturedAt: string };
 type FlagSaveResult = "none" | "saved" | "failed";
 export type LocalFlagHandle = {
@@ -36,9 +37,18 @@ export default function LocalFlagCapture({
   buffer?: PreviewBuffer;
 }) {
   const [flagging, setFlagging] = useState(false);
-  const [audience, setAudience] = useState<Audience>("");
-  const [playerId, setPlayerId] = useState("");
-  const [note, setNote] = useState("");
+  const [audience, setAudience] = useState<FlagAudience>("player");
+  const [kind, setKind] = useState<FlagDetails["kind"]>("miss");
+  const [positiveFeedback, setPositiveFeedback] = useState<string[]>([]);
+  const details: FlagDetails =
+    kind === "highlight" ? { kind, positiveFeedback } : { kind };
+  function setDetails(next: FlagDetails) {
+    setKind(next.kind);
+    if (next.kind === "highlight" && next.positiveFeedback)
+      setPositiveFeedback(next.positiveFeedback);
+  }
+  const [notes, setNotes] = useState({ miss: "", highlight: "" });
+  const note = notes[details.kind];
   const [start, setStart] = useState<StartPoint | null>(null);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -48,24 +58,29 @@ export default function LocalFlagCapture({
     result: Promise<FlagSaveResult>;
   } | null>(null);
   const payload = useRef<string | null>(null);
-  const player = players.find((member) => member.id === playerId);
+  const player = players.find((member) => member.id === defaultPlayerId);
   const canPick = audience === "team" || (audience === "player" && !!player);
   const canSave = locked || canPick;
+  const hasContent =
+    !!start ||
+    !!note.trim() ||
+    (details.kind === "highlight" && !!details.positiveFeedback?.length);
   useEffect(() => () => saveRequest.current?.controller.abort(), []);
 
   function resetFlag() {
     setFlagging(false);
-    setAudience("");
-    setPlayerId("");
+    setAudience("player");
     setStart(null);
-    setNote("");
+    setNotes({ miss: "", highlight: "" });
+    setKind("miss");
+    setPositiveFeedback([]);
     setLocked(false);
     payload.current = null;
   }
 
   function saveSelectedFlag(): Promise<FlagSaveResult> {
     if (saveRequest.current) return saveRequest.current.result;
-    if (!start) return Promise.resolve("none");
+    if (!flagging || !hasContent) return Promise.resolve("none");
     if (!audience || !canSave) {
       setStatus("Choose who the flag is for before saving it.");
       return Promise.resolve("failed");
@@ -74,6 +89,7 @@ export default function LocalFlagCapture({
     setSaving(true);
     setLocked(true);
     setStatus("Saving flag…");
+    const now = new Date().toISOString();
     payload.current ??= JSON.stringify({
       review: {
         version: 1,
@@ -81,13 +97,14 @@ export default function LocalFlagCapture({
         gameId,
         audience,
         notes: note,
-        selectedAt: start.selectedAt,
-        capturedAt: start.capturedAt,
+        flagDetails: { ...details, hasVideo: !!start },
+        selectedAt: start?.selectedAt ?? now,
+        capturedAt: start?.capturedAt ?? now,
         timingEstimated: true,
         ...(audience === "team" && { shotContext }),
       },
       shotId: null,
-      ...(audience === "player" ? { playerId } : {}),
+      ...(audience === "player" ? { playerId: defaultPlayerId } : {}),
       expectedRevision: 0,
     });
     const result = submitFlag(payload.current, controller);
@@ -138,64 +155,24 @@ export default function LocalFlagCapture({
       aria-label="Video flag"
       data-standalone-flag
     >
-      <label>
-        Flag shot for review
-        <select
-          value={flagging ? "yes" : "no"}
-          disabled={locked}
-          onChange={(event) => {
-            setStatus("");
-            if (event.target.value === "yes") {
-              setFlagging(true);
-              setPlayerId(
-                players.some((member) => member.id === defaultPlayerId)
-                  ? defaultPlayerId
-                  : "",
-              );
-            } else {
-              resetFlag();
-            }
-          }}
-        >
-          <option value="no">No</option>
-          <option value="yes">Yes</option>
-        </select>
-      </label>
+      <ShotFlagControls
+        enabled={flagging}
+        audience={audience}
+        playerName={player?.name}
+        details={details}
+        onDetails={setDetails}
+        disabled={locked}
+        onAudience={setAudience}
+        onEnabled={(enabled) => {
+          setStatus("");
+          if (enabled) {
+            setAudience(player ? "player" : "team");
+            setFlagging(true);
+          } else resetFlag();
+        }}
+      />
       {flagging && (
         <>
-          <div className="coach-entry-grid">
-            <label>
-              Flag audience
-              <select
-                value={audience}
-                disabled={locked}
-                onChange={(event) =>
-                  setAudience(event.target.value as Audience)
-                }
-              >
-                <option value="">Choose an audience</option>
-                <option value="team">Team</option>
-                <option value="player">Player</option>
-              </select>
-            </label>
-            {audience === "player" && (
-              <label>
-                Player
-                <select
-                  value={playerId}
-                  disabled={locked}
-                  onChange={(event) => setPlayerId(event.target.value)}
-                >
-                  <option value="">Choose a player</option>
-                  {players.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
           <div hidden={!canPick || locked}>
             <RecentVideoPicker
               gameId={gameId}
@@ -215,39 +192,38 @@ export default function LocalFlagCapture({
               }
             />
           </div>
-          {start && (
-            <>
-              <p>Start point selected. Save Flag or use Next Turn.</p>
-              <label>
-                Flag note (optional)
-                <textarea
-                  maxLength={2000}
-                  rows={3}
-                  value={note}
-                  disabled={locked}
-                  onChange={(event) => setNote(event.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                className="primary"
-                disabled={!canSave || saving}
-                onClick={() => void saveSelectedFlag()}
-              >
-                {saving ? "Saving flag…" : "Save Flag"}
-              </button>
-              {locked && !saving && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFlag();
-                    setStatus("Flag draft cleared.");
-                  }}
-                >
-                  Clear flag draft
-                </button>
-              )}
-            </>
+          {start && <p>Start point selected. Save Flag or use Next Turn.</p>}
+          <label>
+            {details.kind === "highlight" ? "Highlight note" : "Miss note"}{" "}
+            (optional)
+            <textarea
+              maxLength={2000}
+              rows={3}
+              value={note}
+              disabled={locked}
+              onChange={(event) =>
+                setNotes({ ...notes, [details.kind]: event.target.value })
+              }
+            />
+          </label>
+          <button
+            type="button"
+            className="primary"
+            disabled={!hasContent || !canSave || saving}
+            onClick={() => void saveSelectedFlag()}
+          >
+            {saving ? "Saving flag…" : "Save Flag"}
+          </button>
+          {locked && !saving && (
+            <button
+              type="button"
+              onClick={() => {
+                resetFlag();
+                setStatus("Flag draft cleared.");
+              }}
+            >
+              Clear flag draft
+            </button>
           )}
         </>
       )}

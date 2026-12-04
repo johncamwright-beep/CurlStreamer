@@ -41,11 +41,17 @@ export default function ReviewSummary({
       {standaloneReviews.map((review) => (
         <article key={review.id} className="coach-review-item">
           <h3>
-            {review.audience === "team" ? "Team" : review.playerName} · Video
-            review
+            {review.audience === "team" ? "Team" : review.playerName} ·{" "}
+            {review.flagDetails
+              ? review.flagDetails.kind === "highlight"
+                ? "Highlight"
+                : "Miss"
+              : "Video review"}
           </h3>
           <p>{review.note || "No notes added."}</p>
-          <ReviewVideo video={standaloneReviewVideo(review, broadcast)} />
+          {review.flagDetails?.hasVideo !== false && (
+            <ReviewVideo video={standaloneReviewVideo(review, broadcast)} />
+          )}
         </article>
       ))}
       {flagged.map((shot) => {

@@ -11,6 +11,7 @@ async function captureFixture(
   page: Page,
   onClip?: (route: Route, attempt: number) => Promise<boolean>,
   clipDuration = 12,
+  emptyPhoneBuffer = false,
 ) {
   const bundle = await build({
     stdin: {
@@ -18,9 +19,11 @@ async function captureFixture(
         import React from 'react';
         import {createRoot} from 'react-dom/client';
         import LocalFlagCapture from './src/app/curlcoach/LocalFlagCapture';
+        import {createPreviewBuffer} from './src/lib/curlcoach/rolling-preview';
         createRoot(document.getElementById('root')).render(
           <form onSubmit={event => {event.preventDefault(); document.body.dataset.graded = 'yes'}}>
             <LocalFlagCapture gameId="${gameId}" defaultPlayerId="alex"
+              buffer={${emptyPhoneBuffer ? "createPreviewBuffer()" : "undefined"}}
               shotContext={{end: 3, shot: 7}}
               players={[{id: 'alex', name: 'Alex'}, {id: 'sam', name: 'Sam'}]}
               onSaved={()=>document.body.dataset.saved='yes'}/>
@@ -118,8 +121,8 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
   await expect.poll(mediaRequests).toBe(1);
   await expect(
-    page.getByRole("button", { name: "Player · Alex" }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("switch", { name: "Team flag" }),
+  ).not.toBeChecked();
   const player = page.getByRole("combobox", { name: "Player", exact: true });
   await expect(player).toHaveCount(0);
 
@@ -157,9 +160,9 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await expect(page.getByText("Start point selected")).toBeVisible();
   expect(writes).toHaveLength(0);
 
-  const audience = page.getByRole("group", { name: "Flag audience" });
-  await audience.getByRole("button", { name: "Team" }).click();
-  await audience.getByRole("button", { name: "Player · Alex" }).click();
+  const audience = page.getByRole("switch", { name: "Team flag" });
+  await audience.click();
+  await audience.click();
   await select.click();
   await expect(video).toHaveJSProperty("currentTime", 1);
   await picker
@@ -203,10 +206,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   expect(playerFlag.review.shotContext).toBeUndefined();
 
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   await expect(player).toHaveCount(0);
   await select.click();
   await expect(choose).toBeEnabled();
@@ -256,10 +256,7 @@ test("fine scrubbing keeps the last drag position and exposes the full clip", as
   });
   const { writes } = await captureFixture(page, undefined, 120);
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(choose).toBeEnabled();
@@ -390,10 +387,7 @@ test("a stalled seek near the end falls back on the same clip", async ({
   });
   const { mediaRequests } = await captureFixture(page);
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(video).toHaveAttribute("src", /^blob:/);
@@ -418,10 +412,7 @@ test("reload requests a fresh clip from a working picker and keeps the flag note
 }) => {
   const { mediaRequests } = await captureFixture(page);
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(choose).toBeEnabled();
@@ -469,10 +460,7 @@ test("a browser that blocks autoplay can load the same clip with a tap", async (
   });
   const { mediaRequests } = await captureFixture(page);
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(video).toHaveAttribute("src", /^blob:/);
@@ -501,10 +489,7 @@ test("an invalid clip waits for an explicit reload before transferring again", a
     },
   );
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose } = startPicker(page);
   await select.click();
   opened();
@@ -537,10 +522,7 @@ test("retries one failed transfer and cancels the retry when the picker closes",
     },
   );
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose, video } = startPicker(page);
   await select.click();
   await expect(picker.getByRole("status")).toHaveText("Retrying recent video…");
@@ -572,10 +554,7 @@ test("a transfer timeout offers reload without starting another long transfer", 
     },
   );
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page
-    .getByRole("group", { name: "Flag audience" })
-    .getByRole("button", { name: "Team", exact: true })
-    .click();
+  await page.getByRole("switch", { name: "Team flag" }).click();
   const { select, picker, choose } = startPicker(page);
   await select.click();
   await expect.poll(mediaRequests).toBe(1);
@@ -591,23 +570,65 @@ test("a transfer timeout offers reload without starting another long transfer", 
   expect(mediaRequests()).toBe(2);
 });
 
+test("missing frames fall back to Studio and a failed download still lets the coach mark the original time", async ({
+  page,
+}) => {
+  const { writes, mediaRequests } = await captureFixture(
+    page,
+    async (route) => {
+      await route.abort();
+      return true;
+    },
+    12,
+    true,
+  );
+  await page.clock.setFixedTime(new Date(capturedAt));
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  const { select, picker, choose } = startPicker(page);
+  await select.click();
+  await expect(picker.getByText("Waiting for Studio frames…")).toBeVisible();
+  await expect(picker.getByRole("alert")).toBeVisible({ timeout: 15000 });
+  expect(mediaRequests()).toBe(2);
+  await expect(choose).toBeDisabled();
+  await page.clock.setFixedTime(new Date(Date.parse(capturedAt) + 60000));
+  await picker.getByRole("button", { name: "Use time I opened video" }).click();
+  await expect(picker).toBeHidden();
+  expect(writes).toHaveLength(0);
+  const save = page.getByRole("button", { name: "Save Flag", exact: true });
+  await save.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Your selection and note are kept",
+  );
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Flag saved");
+  expect(writes[1]).toBe(writes[0]);
+  expect(JSON.parse(writes[1]).review).toMatchObject({
+    capturedAt: new Date(capturedAt).toISOString(),
+    selectedAt: new Date(capturedAt).toISOString(),
+    timingEstimated: true,
+    flagDetails: { kind: "miss", hasVideo: true },
+  });
+});
+
 test("keeps a highlight's feedback and note with the current player without inventing a video link", async ({
   page,
 }) => {
   const { writes } = await captureFixture(page);
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
   await expect(
-    page.getByRole("button", { name: "Miss", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("switch", { name: "Highlight", exact: true }),
+  ).not.toBeChecked();
   await page.getByLabel("Miss note (optional)").fill("Miss draft");
-  await page.getByRole("button", { name: "Highlight", exact: true }).click();
-  await page.getByLabel("Team · Good sweep").check();
+  await page.getByRole("switch", { name: "Highlight", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Positive feedback", exact: true })
+    .selectOption("team_good_sweep");
   await page.getByLabel("Highlight note (optional)").fill("Saved the line");
-  await page.getByRole("button", { name: "Miss", exact: true }).click();
+  await page.getByRole("switch", { name: "Highlight", exact: true }).click();
   await expect(page.getByLabel("Miss note (optional)")).toHaveValue(
     "Miss draft",
   );
-  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByRole("switch", { name: "Highlight", exact: true }).click();
   await page.getByRole("button", { name: "Save Flag", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(JSON.parse(writes[0])).toMatchObject({

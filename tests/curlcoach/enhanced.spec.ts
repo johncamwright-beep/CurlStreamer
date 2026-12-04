@@ -160,11 +160,13 @@ test("workbook selections, corrections, clearing, Standard mode and historical p
   ).toBeHidden();
   await openEntryTab(page, "Shot Flags");
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  await page.getByRole("button", { name: "Highlight", exact: true }).click();
+  await page.getByRole("switch", { name: "Highlight", exact: true }).click();
   await page
-    .getByRole("checkbox", { name: "Individual · Good adjustment" })
-    .check();
-  await page.getByRole("checkbox", { name: "Team · Good sweep" }).check();
+    .getByRole("combobox", { name: "Positive feedback", exact: true })
+    .selectOption("individual_good_adjustment");
+  await page
+    .getByRole("combobox", { name: "Positive feedback", exact: true })
+    .selectOption("team_good_sweep");
   await page
     .getByRole("textbox", { name: "Highlight note", exact: true })
     .fill("Good recovery after the previous shot");

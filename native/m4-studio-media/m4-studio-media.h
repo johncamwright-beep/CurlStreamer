@@ -20,7 +20,7 @@ bool m4_media_enable_coach(m4_media *media, const wchar_t *cache);
 bool m4_media_coach_capture(m4_media *media);
 void m4_media_coach_status(m4_media *media, uint32_t *state, uint32_t *available);
 bool m4_media_replay_capture(m4_media *media);
-bool m4_media_replay_play(m4_media *media, uint32_t start_ms);
+bool m4_media_replay_play(m4_media *media, uint32_t start_ms, uint32_t end_ms);
 void m4_media_replay_cancel(m4_media *media);
 void m4_media_replay_status(m4_media *media, uint32_t *state, uint32_t *duration, uint32_t *available);
 /* Optional production memory-service output, sharing the program encoders.

@@ -8,8 +8,15 @@ const clipId = "22222222-2222-4222-8222-222222222222";
 // Only signaling is mocked. The two browser pages exchange the clip through
 // real RTCPeerConnections, with no TURN server or application media endpoint.
 const signalingFixture = `
-export const RoomEvent = { Disconnected: "disconnected" };
+export const RoomEvent = { Disconnected: "disconnected", ParticipantDisconnected: "left", ParticipantConnected: "joined", ParticipantMetadataChanged: "metadata" };
+export class RpcError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
 export class Room {
+  listeners = new Map();
+  on(event, fn) { const listeners = this.listeners.get(event) ?? new Set(); listeners.add(fn); this.listeners.set(event, listeners); }
+  off(event, fn) { this.listeners.get(event)?.delete(fn); }
+  emit(event, participant) { this.listeners.get(event)?.forEach(fn => fn(participant)); }
   async connect(url, role) {
     this.role = role;
     const gameId = '${gameId}';
@@ -21,10 +28,26 @@ export class Room {
     this.remoteParticipants = new Map([[studioId, {metadata:meta('studio')}], [coachId, {metadata:meta('coach')}],['replay-fixture',{metadata:meta('replay')}]]);
     this.bus = new BroadcastChannel('shot-flag-fixture');
     this.bus.onmessage = async ({data}) => {
+      if (data.type === 'left') {
+        this.emit('left', {identity:data.source});
+        return;
+      }
       if (data.target !== this.identity) return;
       if (data.type === 'request' && this.handlers.has(data.method)) {
         try {
+          const interrupted = window.interruptFirstOffer;
+          if (interrupted) {
+            window.interruptFirstOffer = false;
+            const participant = this.remoteParticipants.get(data.source);
+            const metadata = participant.metadata;
+            participant.metadata = '';
+            setTimeout(() => {participant.metadata = metadata; this.emit('metadata', participant);}, 50);
+          }
           const answer = await this.handlers.get(data.method)({callerIdentity:data.source, payload:data.payload});
+          if (interrupted) {
+            document.querySelector('output').textContent = 'Offer interrupted before channel opened';
+            return;
+          }
           this.bus.postMessage({type:'answer', target:data.source, id:data.id, answer});
         } catch (error) {
           this.bus.postMessage({type:'answer', target:data.source, id:data.id, error:error.message});
@@ -44,18 +67,20 @@ export class Room {
     document.querySelector('output').textContent = 'Studio ready';
   }
   once(event, callback) { this.onDisconnect = callback; }
-  async disconnect() { this.bus?.close(); this.onDisconnect?.(); }
+  async disconnect() { this.bus?.postMessage({type:'left',source:this.identity}); this.bus?.close(); this.onDisconnect?.(); }
 }
 `;
 
-for (const mode of ["flag", "replay", "rolling"] as const) {
+for (const mode of ["flag", "replay", "rolling", "rejoin"] as const) {
   const replay = mode === "replay";
   test(
-    mode === "rolling"
-      ? "phone freezes playable rolling frames for flags and sends native replay without downloading it"
-      : replay
-        ? "coach sends the exact previewed replay to live Studio once"
-        : "authorized Shot Flags receives bytes from Studio through a direct data channel",
+    mode === "rejoin"
+      ? "phone reconnects immediately after abandoning a clip offer with delayed participant metadata"
+      : mode === "rolling"
+        ? "phone freezes playable rolling frames for flags and sends native replay without downloading it"
+        : replay
+          ? "coach sends the exact previewed replay to live Studio once"
+          : "authorized Shot Flags receives bytes from Studio through a direct data channel",
     async ({ context, page }) => {
       const source = Buffer.alloc(512 * 1024);
       for (let i = 0; i < source.length; i++) source[i] = (i * 17) % 253;
@@ -99,6 +124,8 @@ const gameId = '${gameId}';
 const out = document.querySelector('output');
 const signal = AbortSignal.timeout(25000);
 if (location.pathname === '/flag-studio-fixture') {
+  Object.defineProperty(navigator, 'userAgent', {value:navigator.userAgent+' StudioReplayRange/1'});
+  window.interruptFirstOffer = ${mode === "rejoin"};
   if (${mode === "rolling"}) {
     const camera = new Image();
     const canvas=document.createElement('canvas');
@@ -110,11 +137,11 @@ if (location.pathname === '/flag-studio-fixture') {
   const status=()=>window.dispatchEvent(new CustomEvent('studio-session-status',{detail:{
     gameId,title:'Fixture',active:true,busy:false,presentation:'live',streaming:'armed',outputActive:true,live:true,canHoldStream:true,replay:snapshot
   }}));
-  window.chrome = { webview: { postMessage({type, nonce, gameId: requestedGame,action,clipId,startMs}) {
+  window.chrome = { webview: { postMessage({type, nonce, gameId: requestedGame,action,clipId,startMs,endMs}) {
     if(type==='studio-session-observe') return status();
     if(type==='studio-replay' && requestedGame===gameId) {
       if(action==='capture') {snapshot={state:3,availableMs:15000,durationMs:15000,clipId:'${clipId}'};status();}
-      if(action==='play') {out.textContent += ' play '+clipId+' '+startMs;}
+      if(action==='play') {out.textContent += ' play '+clipId+' '+startMs; if(endMs!==undefined) out.dataset.end=String(endMs);}
       window.dispatchEvent(new CustomEvent('studio-replay-result',{detail:{gameId,nonce,ok:true}}));
       return;
     }
@@ -128,21 +155,25 @@ if (location.pathname === '/flag-studio-fixture') {
   function Chart() {
     const {state,buffer}=useCoachVideo(gameId);
     return <><span>{state}</span><RecentVideoPicker gameId={gameId} buffer={buffer} loadClip={captureShotFlagClip} title="Flag" doneLabel="Choose Start Point" onChoose={(_,time)=>out.textContent='Flag selected'}/>
-    <RecentVideoPicker gameId={gameId} buffer={buffer} replay loadClip={captureCoachReplay} title="Replay" doneLabel="Send to stream" onChoose={async(clip,time)=>{await sendCoachReplay(gameId,clip.replayId,Math.round(time*1000),signal);out.textContent='Replay sent';}}/></>;
+    <RecentVideoPicker gameId={gameId} buffer={buffer} replay loadClip={captureCoachReplay} title="Replay" doneLabel="Send to stream" onChoose={async(clip,time,_,end)=>{await sendCoachReplay(gameId,clip.replayId,Math.round(time*1000),signal,Math.round(end*1000));out.textContent='Replay sent';}}/></>;
   }
   createRoot(document.querySelector('main')).render(<Chart/>);
 } else {
+  let current = null;
   document.querySelector('button').onclick = async () => {
+    if (current) {current.abort(); return;}
+    current = new AbortController();
     out.textContent = 'Capturing';
     try {
-      const clip = await (${replay} ? captureCoachReplay : captureShotFlagClip)(gameId, signal);
+      const clip = await (${replay} ? captureCoachReplay : captureShotFlagClip)(gameId, AbortSignal.any([current.signal,signal]));
       const sha = new Uint8Array(await crypto.subtle.digest('SHA-256', await clip.video.arrayBuffer()));
       out.textContent = clip.duration + 's ' + [...sha].map((byte) => byte.toString(16).padStart(2, '0')).join('');
       if(clip.replayId) document.querySelector('button').onclick=async()=>{
         try {await sendCoachReplay(gameId,clip.replayId,4250,signal);out.textContent='Confirmed';}
         catch{out.textContent='Rejected';}
       };
-    } catch (error) { out.textContent = error.message; }
+    } catch (error) { out.textContent = current.signal.aborted ? 'Cancelled' : error.message; }
+    finally { current = null; }
   };
 }
 `,
@@ -210,10 +241,26 @@ if (location.pathname === '/flag-studio-fixture') {
         await expect(page.locator("output")).toHaveText("Flag selected");
         await page.getByRole("button", { name: "Replay", exact: true }).click();
         const send = page.getByRole("button", { name: "Send to stream" });
+        await expect(send).toBeDisabled();
+        await page
+          .getByRole("button", { name: "Start · Set", exact: true })
+          .click();
+        await expect(send).toBeDisabled();
+        await page
+          .getByRole("button", { name: "End · Set", exact: true })
+          .click();
         await expect(send).toBeEnabled();
         await expect(studio.locator("output")).toHaveText("Studio ready");
         await send.click();
         await expect(page.locator("output")).toHaveText("Replay sent");
+        const endMs = Number(
+          await studio.locator("output").getAttribute("data-end"),
+        );
+        const startMs = Number(
+          (await studio.locator("output").innerText()).split(" ").at(-1),
+        );
+        expect(endMs).toBeGreaterThan(startMs);
+        expect(endMs).toBeLessThanOrEqual(15000);
         expect(localReads).toBe(0);
         expect(grants).toEqual(
           ["studio", "coach", "replay", "replay"].map((role) => ({
@@ -224,6 +271,14 @@ if (location.pathname === '/flag-studio-fixture') {
         return;
       }
       await page.getByRole("button", { name: "Select Flag Start" }).click();
+      if (mode === "rejoin") {
+        await expect(studio.locator("output")).toHaveText(
+          "Offer interrupted before channel opened",
+        );
+        await page.getByRole("button").click();
+        await expect(page.locator("output")).toHaveText("Cancelled");
+        await page.getByRole("button").click();
+      }
       await expect(page.locator("output")).toHaveText(`15s ${checksum}`, {
         timeout: 20_000,
       });
@@ -240,6 +295,7 @@ if (location.pathname === '/flag-studio-fixture') {
       }
       expect(grants).toEqual([
         { gameId, role: "studio" },
+        ...(mode === "rejoin" ? [{ gameId, role: "coach" }] : []),
         ...(replay
           ? Array(3).fill({ gameId, role: "replay" })
           : [{ gameId, role: "coach" }]),

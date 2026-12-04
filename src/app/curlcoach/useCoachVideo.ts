@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ClipAccessError,
   watchCoachPreview,
@@ -10,7 +16,15 @@ import {
 } from "@/lib/curlcoach/rolling-preview";
 
 export function useCoachVideo(gameId?: string) {
-  const buffer = useMemo(() => createPreviewBuffer(), [gameId]);
+  const restart = useRef<(() => void) | null>(null);
+  const reconnect = useRef<(() => void) | null>(null);
+  const buffer = useMemo(
+    () =>
+      createPreviewBuffer((force) =>
+        force ? restart.current?.() : reconnect.current?.(),
+      ),
+    [gameId],
+  );
   const ready = useSyncExternalStore(
     buffer.subscribe,
     buffer.fresh,
@@ -24,6 +38,7 @@ export function useCoachVideo(gameId?: string) {
     let timer: ReturnType<typeof setTimeout>;
     let delay = 2000;
     let disposed = false;
+    let accessDenied = false;
     function stop() {
       clearTimeout(timer);
       current?.abort();
@@ -85,6 +100,7 @@ export function useCoachVideo(gameId?: string) {
         if (error instanceof ClipAccessError) {
           retry = false;
           if (current === controller) {
+            accessDenied = true;
             buffer.clear(error);
             setState(error.message);
           }
@@ -104,20 +120,36 @@ export function useCoachVideo(gameId?: string) {
     }
     function visibility() {
       stop();
+      if (accessDenied) buffer.clear();
+      accessDenied = false;
       delay = 2000;
       if (document.hidden) setState("Recent video paused");
       else void connect();
     }
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("online", visibility);
+    reconnect.current = () => {
+      if (disposed || current || document.hidden || accessDenied) return;
+      clearTimeout(timer);
+      delay = 2000;
+      void connect();
+    };
+    restart.current = visibility;
     void connect();
     return () => {
+      restart.current = null;
       disposed = true;
+      reconnect.current = null;
       stop();
       buffer.clear();
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("online", visibility);
     };
   }, [gameId, buffer]);
-  return { state: ready ? "Video ready" : state, buffer, ready };
+  return {
+    state: ready ? "Video ready" : state,
+    buffer,
+    ready,
+    restart: () => restart.current?.(),
+  };
 }

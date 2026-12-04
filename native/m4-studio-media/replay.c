@@ -10,8 +10,8 @@ struct studio_replay {
     obs_sceneitem_t *clip_item, *label_item, *transition_item;
     bool switched;
     obs_output_t *buffer;
-    uint32_t state, duration, start;
-    ULONGLONG since, deadline, buffer_since, restart_at;
+    uint32_t state, duration, start, end;
+    ULONGLONG since, deadline, buffer_since, restart_at, play_until;
     volatile LONG saved;
     bool was_muted;
     float live_volume, clip_volume;
@@ -117,6 +117,7 @@ fail:
 void studio_replay_cancel(studio_replay *r)
 {
     if (!r) return;
+    r->play_until = 0;
     if (r->transition) obs_transition_set(r->transition, NULL);
     if (r->clip) { obs_source_set_muted(r->clip, true); obs_source_media_play_pause(r->clip, true); }
     if (r->clip_item) obs_sceneitem_set_visible(r->clip_item, false);
@@ -161,10 +162,10 @@ bool studio_replay_capture(studio_replay *r)
     calldata_t cd = {0}; bool ok = proc_handler_call(obs_output_get_proc_handler(r->buffer), "save", &cd); calldata_free(&cd);
     if (!ok) r->state = 7; return ok;
 }
-bool studio_replay_play(studio_replay *r, uint32_t start_ms)
+bool studio_replay_play(studio_replay *r, uint32_t start_ms, uint32_t end_ms)
 {
-    if (!r || r->state != 3 || start_ms + 250 > r->duration || (r->duration > 60000 && start_ms < r->duration - 60000)) return false;
-    r->start = start_ms; r->was_muted = obs_source_muted(r->live);
+    if (!r || r->state != 3 || start_ms > r->duration || r->duration - start_ms < 250 || (end_ms && (end_ms > r->duration || end_ms <= start_ms)) || (r->duration > 60000 && start_ms < r->duration - 60000)) return false;
+    r->end = end_ms; r->play_until = 0; r->start = start_ms; r->was_muted = obs_source_muted(r->live);
     r->live_volume = obs_source_get_volume(r->live); r->clip_volume = obs_source_get_volume(r->clip);
     obs_output_force_stop(r->buffer); /* Never record replay into the next replay window. */
     obs_source_media_set_time(r->clip, start_ms); obs_source_media_play_pause(r->clip, true);
@@ -185,7 +186,10 @@ void studio_replay_tick(studio_replay *r)
         obs_source_set_muted(r->live, entering ? true : r->was_muted);
         obs_source_set_muted(r->clip, !entering);
         obs_sceneitem_set_visible(r->clip_item, entering); obs_sceneitem_set_visible(r->label_item, entering);
-        if (entering) obs_source_media_set_time(r->clip, r->start);
+        if (entering) {
+            obs_source_media_set_time(r->clip, r->start);
+            if (r->end) r->play_until = now + (r->end - r->start);
+        }
         obs_source_media_play_pause(r->clip, !entering);
         obs_transition_start(r->transition, OBS_TRANSITION_MODE_AUTO, 450, NULL);
         r->switched = true;
@@ -198,6 +202,19 @@ void studio_replay_tick(studio_replay *r)
         float incoming = elapsed <= 650 ? 0.0f : elapsed >= 950 ? 1.0f : (elapsed - 650.0f) / 300.0f;
         obs_source_set_volume(r->live, r->live_volume * (r->state == 4 ? outgoing : incoming));
         obs_source_set_volume(r->clip, r->clip_volume * (r->state == 4 ? incoming : outgoing));
+    }
+    /* Start the return wash early enough for its covered cut to land at the
+       selected end. Freeze and silence a very short replay at its boundary. */
+    if (r->play_until) {
+        int64_t position = obs_source_media_get_time(r->clip);
+        if ((r->state == 4 || r->state == 5) &&
+            (now + 650 >= r->play_until || position + 650 >= (int64_t)r->end))
+            studio_replay_return(r);
+        if (r->state == 6 && (now >= r->play_until || position >= (int64_t)r->end)) {
+            obs_source_media_play_pause(r->clip, true);
+            obs_source_set_muted(r->clip, true);
+            r->play_until = 0;
+        }
     }
     if (r->state == 0 && r->restart_at && now >= r->restart_at) {
         r->restart_at = 0; buffer_start(r);

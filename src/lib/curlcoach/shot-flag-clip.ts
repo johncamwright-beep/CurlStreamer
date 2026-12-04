@@ -88,7 +88,7 @@ async function signalRoom(
       "The Studio connection service is unavailable. Try again shortly.",
     );
   const { url, token: roomToken } = grantSchema.parse(await response.json());
-  const { Room, RoomEvent } = await import("livekit-client");
+  const { Room, RoomEvent, RpcError } = await import("livekit-client");
   signal.throwIfAborted();
   const room = new Room();
   try {
@@ -96,7 +96,7 @@ async function signalRoom(
       room.connect(url, roomToken, { autoSubscribe: false }),
       signal,
     );
-    return { room, RoomEvent };
+    return { room, RoomEvent, RpcError };
   } catch (error) {
     await room.disconnect();
     throw error;
@@ -307,7 +307,14 @@ async function negotiate(
       responseTimeout: 12_000,
     }),
     signal,
-  );
+  ).catch((error: unknown) => {
+    // Older Studio pages send LiveKit's generic handler error for refusals.
+    if (error instanceof Error && "code" in error && error.code === 1500)
+      throw Error(
+        "Studio could not open the video connection. Check that the phone and Studio are on the same local network and retry.",
+      );
+    throw error;
+  });
   await peer.setRemoteDescription({
     type: "answer",
     sdp: lanDescription(answer),
@@ -414,6 +421,7 @@ export async function sendCoachReplay(
   clipId: string,
   startMs: number,
   cancellation: AbortSignal,
+  endMs?: number,
 ) {
   const signal = AbortSignal.any([cancellation, AbortSignal.timeout(20000)]);
   const { room } = await signalRoom(gameId, "replay", signal);
@@ -428,7 +436,9 @@ export async function sendCoachReplay(
       room.localParticipant.performRpc({
         destinationIdentity: identity,
         method: playMethod,
-        payload: JSON.stringify(replaySelection.parse({ clipId, startMs })),
+        payload: JSON.stringify(
+          replaySelection.parse({ clipId, startMs, endMs }),
+        ),
         responseTimeout: 12000,
       }),
       signal,
@@ -437,6 +447,8 @@ export async function sendCoachReplay(
         "Studio didn’t confirm playback. Check the stream before loading another replay.",
       );
     });
+    if (result === "update-studio")
+      throw Error("Update Studio to send a replay with an end point.");
     if (result !== "playing")
       throw Error(
         "Replay changed or the broadcast is unavailable. Load video again.",
@@ -545,6 +557,7 @@ async function sendClip(
   signal: AbortSignal,
 ) {
   const { timing, bytes } = await capture();
+  signal.throwIfAborted();
   channel.bufferedAmountLowThreshold = 128 * 1024;
   channel.send(JSON.stringify({ ...timing, size: bytes.byteLength }));
   for (let offset = 0; offset < bytes.byteLength; offset += 16 * 1024) {
@@ -567,6 +580,7 @@ async function sendClip(
         channel.addEventListener("bufferedamountlow", drained, { once: true });
         channel.addEventListener("close", cancelled, { once: true });
         signal.addEventListener("abort", cancelled, { once: true });
+        if (signal.aborted || channel.readyState !== "open") cancelled();
       });
     }
     channel.send(bytes.slice(offset, offset + 16 * 1024));
@@ -581,7 +595,7 @@ export async function serveShotFlagClips(
   localReplayOpen = () => false,
   addresses: () => readonly string[] = () => [],
 ) {
-  const { room, RoomEvent } = await signalRoom(
+  const { room, RoomEvent, RpcError } = await signalRoom(
     gameId,
     "studio",
     AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
@@ -590,10 +604,92 @@ export async function serveShotFlagClips(
   const connection = new AbortController();
   const lifetime = AbortSignal.any([signal, connection.signal]);
   const replay = studioCoachReplay(gameId, lifetime, localReplayOpen);
+  async function readCaller(identity: string) {
+    const read = () => room.remoteParticipants.get(identity)?.metadata;
+    // Participant updates and RPCs travel separately during a room reconnect.
+    // Wait briefly for the signed metadata before evaluating the usual grants.
+    if (!read() && !lifetime.aborted) {
+      await new Promise<void>((resolve) => {
+        function finish() {
+          clearTimeout(timer);
+          room.off(RoomEvent.ParticipantConnected, changed);
+          room.off(RoomEvent.ParticipantMetadataChanged, changed);
+          lifetime.removeEventListener("abort", finish);
+          resolve();
+        }
+        function changed() {
+          if (read()) finish();
+        }
+        const timer = setTimeout(finish, 1800);
+        room.on(RoomEvent.ParticipantConnected, changed);
+        room.on(RoomEvent.ParticipantMetadataChanged, changed);
+        lifetime.addEventListener("abort", finish, { once: true });
+      });
+    }
+    return participantMetadata(read());
+  }
+  // Every request has a unique signaling identity. A phone leaving mid-offer
+  // can disappear before it ever opens a channel or sends a close event.
+  function trackPeer(
+    peer: RTCPeerConnection,
+    identity: string,
+    duration: number,
+    release: () => void,
+  ) {
+    const stopped = new AbortController();
+    const deadline = AbortSignal.any([
+      lifetime,
+      stopped.signal,
+      AbortSignal.timeout(Math.max(0, duration)),
+    ]);
+    const setupTimer = setTimeout(clean, 15_000);
+    function departed(participant: { identity: string }) {
+      if (participant.identity === identity) clean();
+    }
+    function clean() {
+      if (stopped.signal.aborted) return;
+      stopped.abort();
+      clearTimeout(setupTimer);
+      room.off(RoomEvent.ParticipantDisconnected, departed);
+      deadline.removeEventListener("abort", clean);
+      peer.onconnectionstatechange = null;
+      peer.close();
+      release();
+    }
+    room.on(RoomEvent.ParticipantDisconnected, departed);
+    deadline.addEventListener("abort", clean, { once: true });
+    peer.onconnectionstatechange = () => {
+      if (
+        peer.connectionState === "failed" ||
+        peer.connectionState === "closed"
+      )
+        clean();
+    };
+    return { deadline, clean, opened: () => clearTimeout(setupTimer) };
+  }
+  async function answerOffer(
+    peer: RTCPeerConnection,
+    payload: string,
+    request: ReturnType<typeof trackPeer>,
+  ) {
+    try {
+      await peer.setRemoteDescription({
+        type: "offer",
+        sdp: lanDescription(payload),
+      });
+      return await localDescription(
+        peer,
+        "answer",
+        request.deadline,
+        addresses(),
+      );
+    } catch {
+      request.clean();
+      throw new RpcError(2003, localNetworkError);
+    }
+  }
   room.registerRpcMethod(prepareMethod, async ({ callerIdentity, payload }) => {
-    const caller = participantMetadata(
-      room.remoteParticipants.get(callerIdentity)?.metadata,
-    );
+    const caller = await readCaller(callerIdentity);
     if (
       payload ||
       lifetime.aborted ||
@@ -619,57 +715,45 @@ export async function serveShotFlagClips(
   });
   const previewPeers = new Set<RTCPeerConnection>();
   room.registerRpcMethod(previewMethod, async ({ callerIdentity, payload }) => {
-    const caller = participantMetadata(
-      room.remoteParticipants.get(callerIdentity)?.metadata,
-    );
+    const caller = await readCaller(callerIdentity);
     if (
       lifetime.aborted ||
       caller?.role !== "coach" ||
       caller.gameId !== gameId ||
-      caller.expiresAt <= Date.now() ||
-      previewPeers.size >= 4
+      caller.expiresAt <= Date.now()
     )
-      throw Error("Preview unavailable");
-    const offer = lanDescription(payload);
+      throw new RpcError(
+        2001,
+        "Studio could not verify this video request. Reopen the picker to reconnect.",
+      );
+    if (previewPeers.size >= 4)
+      throw new RpcError(
+        2002,
+        "Studio is sharing its preview with four devices. Retry when a preview closes.",
+      );
     const peer = new RTCPeerConnection({ iceServers: [] });
     previewPeers.add(peer);
-    const stopped = new AbortController();
-    const deadline = AbortSignal.any([
-      lifetime,
-      stopped.signal,
-      AbortSignal.timeout(
-        Math.max(0, Math.min(120000, caller.expiresAt - Date.now())),
-      ),
-    ]);
-    const clean = () => {
-      previewPeers.delete(peer);
-      peer.close();
-      stopped.abort();
-    };
-    deadline.addEventListener("abort", clean, { once: true });
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === "failed") clean();
-    };
+    const request = trackPeer(
+      peer,
+      callerIdentity,
+      Math.min(120000, caller.expiresAt - Date.now()),
+      () => previewPeers.delete(peer),
+    );
+    const { clean, deadline } = request;
     let serving = false;
     peer.ondatachannel = ({ channel }) => {
       if (serving || channel.label !== previewMethod || deadline.aborted)
         return channel.close();
       serving = true;
       channel.onclose = clean;
+      if (channel.readyState === "open") request.opened();
+      else channel.onopen = request.opened;
       streamProgramPictures(gameId, channel, deadline);
     };
-    try {
-      await peer.setRemoteDescription({ type: "offer", sdp: offer });
-      return await localDescription(peer, "answer", deadline, addresses());
-    } catch (error) {
-      clean();
-      throw error;
-    }
+    return answerOffer(peer, payload, request);
   });
   room.registerRpcMethod(playMethod, async ({ callerIdentity, payload }) => {
-    const caller = participantMetadata(
-      room.remoteParticipants.get(callerIdentity)?.metadata,
-    );
+    const caller = await readCaller(callerIdentity);
     if (
       lifetime.aborted ||
       caller?.role !== "replay" ||
@@ -680,17 +764,21 @@ export async function serveShotFlagClips(
     )
       return "unavailable";
     const selection = replaySelection.safeParse(JSON.parse(payload));
+    if (
+      selection.success &&
+      selection.data.endMs !== undefined &&
+      !navigator.userAgent.includes("StudioReplayRange/1")
+    )
+      return "update-studio";
     return selection.success &&
       (await replay.play(caller.replayActor, selection.data))
       ? "playing"
       : "unavailable";
   });
   room.registerRpcMethod(method, async ({ callerIdentity, payload }) => {
-    const caller = participantMetadata(
-      room.remoteParticipants.get(callerIdentity)?.metadata,
-    );
+    const caller = await readCaller(callerIdentity);
     if (
-      activePeer ||
+      lifetime.aborted ||
       !caller ||
       !(
         caller.role === "coach" ||
@@ -699,37 +787,35 @@ export async function serveShotFlagClips(
       caller.gameId !== gameId ||
       caller.expiresAt <= Date.now()
     )
-      throw Error(localNetworkError);
-    const offer = lanDescription(payload);
+      throw new RpcError(
+        2001,
+        "Studio could not verify this video request. Reopen the picker to reconnect.",
+      );
+    if (activePeer)
+      throw new RpcError(
+        2002,
+        "Studio is already sending a clip. Retry when that download finishes.",
+      );
     const peer = new RTCPeerConnection({ iceServers: [] });
     activePeer = peer;
-    const deadline = AbortSignal.any([
-      lifetime,
-      AbortSignal.timeout(
-        Math.max(0, Math.min(75_000, caller.expiresAt - Date.now())),
-      ),
-    ]);
     let activeChannel: RTCDataChannel | undefined;
     let drainDeadline: ReturnType<typeof setTimeout> | undefined;
-    const clean = () => {
-      clearTimeout(drainDeadline);
-      deadline.removeEventListener("abort", clean);
-      peer.close();
-      if (activePeer === peer) activePeer = undefined;
-    };
-    deadline.addEventListener("abort", clean, { once: true });
-    peer.onconnectionstatechange = () => {
-      if (
-        peer.connectionState === "failed" ||
-        peer.connectionState === "closed"
-      )
-        clean();
-    };
+    const request = trackPeer(
+      peer,
+      callerIdentity,
+      Math.min(75_000, caller.expiresAt - Date.now()),
+      () => {
+        clearTimeout(drainDeadline);
+        if (activePeer === peer) activePeer = undefined;
+      },
+    );
+    const { deadline, clean } = request;
     peer.ondatachannel = ({ channel }) => {
       if (activeChannel || channel.label !== method) return channel.close();
       activeChannel = channel;
       channel.onclose = clean;
       const send = () => {
+        request.opened();
         if (deadline.aborted || caller.expiresAt <= Date.now()) return clean();
         void sendClip(
           channel,
@@ -750,13 +836,7 @@ export async function serveShotFlagClips(
       if (channel.readyState === "open") send();
       else channel.onopen = send;
     };
-    try {
-      await peer.setRemoteDescription({ type: "offer", sdp: offer });
-      return await localDescription(peer, "answer", deadline, addresses());
-    } catch (error) {
-      clean();
-      throw error;
-    }
+    return answerOffer(peer, payload, request);
   });
   try {
     await abortable(

@@ -92,11 +92,14 @@ async function exact(length) {
   return bytes;
 }
 let id = 0;
-async function command(tag, length = 8, start) {
-  const request = Buffer.alloc(start === undefined ? 8 : 12);
+async function command(tag, length = 8, start, end) {
+  const request = Buffer.alloc(
+    end !== undefined ? 16 : start === undefined ? 8 : 12,
+  );
   request.write(tag);
   request.writeUInt32LE(++id, 4);
   if (start !== undefined) request.writeUInt32LE(start, 8);
+  if (end !== undefined) request.writeUInt32LE(end, 12);
   child.stdin.write(request);
   const ack = await exact(length);
   assert.equal(ack.readUInt32LE(4), id);
@@ -131,7 +134,7 @@ try {
   child.stdin.write(startup);
   assert.equal((await exact(22)).subarray(14, 18).toString(), "RPV1");
   const warmMs =
-    process.env.REPLAY_VALIDATION_BUFFER_MS === "65000" ? 65000 : 6000;
+    process.env.REPLAY_VALIDATION_BUFFER_MS === "65000" ? 65000 : 9000;
   await delay(warmMs);
   await command("RPC1");
   let status;
@@ -148,7 +151,9 @@ try {
     assert(duration >= 60000, "full 60-second selection available");
   mode = "hold"; // New live picture: replay must retain the earlier green picture.
   await delay(1000);
-  await command("RPP1", 8, Math.max(0, duration - 3000));
+  const startMs = Math.max(0, duration - 6000);
+  const playingSince = Date.now();
+  await command("RPR1", 8, startMs, startMs + 2200);
   await delay(1300);
   assert.equal(
     (await command("RPS1", 24)).readUInt32LE(8),
@@ -167,6 +172,10 @@ try {
     if (returned <= 1 || returned === 7) break;
   }
   assert(returned <= 1, "automatic live return, state=" + returned);
+  assert(
+    Date.now() - playingSince < 5400,
+    "trimmed replay returned before the clip tail",
+  );
   for (let attempt = 0; attempt < 32; attempt++) {
     if ((await command("RPS1", 24)).readUInt32LE(8) === 1) break;
     await delay(250);

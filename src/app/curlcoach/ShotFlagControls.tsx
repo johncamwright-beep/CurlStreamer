@@ -39,74 +39,90 @@ export default function ShotFlagControls({
         <span aria-hidden="true" />
       </button>
       {enabled && (
-        <div
-          role="group"
-          aria-label="Flag audience"
-          className="chart-flag-audience"
-        >
+        <>
           <button
             type="button"
-            aria-pressed={audience === "player"}
+            role="switch"
+            aria-label="Team flag"
+            aria-checked={audience === "team"}
             disabled={disabled || !playerName}
-            onClick={() => onAudience("player")}
+            className="chart-flag-switch"
+            onClick={() =>
+              onAudience(audience === "player" ? "team" : "player")
+            }
           >
-            {playerName ? `Player · ${playerName}` : "Player"}
+            <b data-selected={audience === "player"}>
+              {playerName ? `Player · ${playerName}` : "Player"}
+            </b>
+            <span aria-hidden="true" />
+            <b data-selected={audience === "team"}>Team</b>
           </button>
           <button
             type="button"
-            aria-pressed={audience === "team"}
+            role="switch"
+            aria-label="Highlight"
+            aria-checked={details.kind === "highlight"}
             disabled={disabled}
-            onClick={() => onAudience("team")}
+            className="chart-flag-switch"
+            onClick={() =>
+              onDetails({
+                kind: details.kind === "miss" ? "highlight" : "miss",
+              })
+            }
           >
-            Team
+            <b data-selected={details.kind === "miss"}>Miss</b>
+            <span aria-hidden="true" />
+            <b data-selected={details.kind === "highlight"}>Highlight</b>
           </button>
-        </div>
+        </>
       )}
-      {enabled && (
-        <div
-          role="group"
-          aria-label="Flag type"
-          className="chart-flag-audience"
-        >
-          {(["miss", "highlight"] as const).map((kind) => (
-            <button
-              key={kind}
-              type="button"
+      {enabled && details.kind === "highlight" && (
+        <div className="chart-flag-feedback">
+          <label>
+            Positive feedback
+            <select
+              value=""
               disabled={disabled}
-              aria-pressed={details.kind === kind}
-              onClick={() => {
-                if (details.kind !== kind) onDetails({ kind });
+              onChange={(event) => {
+                const id = event.target.value;
+                if (id)
+                  onDetails({
+                    ...details,
+                    positiveFeedback: [...(details.positiveFeedback ?? []), id],
+                  });
               }}
             >
-              {kind === "miss" ? "Miss" : "Highlight"}
+              <option value="">Choose feedback</option>
+              {Object.entries(positiveFeedbackLabels).map(([id, label]) => (
+                <option
+                  key={id}
+                  value={id}
+                  disabled={details.positiveFeedback?.includes(id)}
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {details.positiveFeedback?.map((id) => (
+            <button
+              type="button"
+              disabled={disabled}
+              key={id}
+              aria-label={`Remove ${positiveFeedbackLabels[id]}`}
+              onClick={() =>
+                onDetails({
+                  ...details,
+                  positiveFeedback: details.positiveFeedback?.filter(
+                    (value) => value !== id,
+                  ),
+                })
+              }
+            >
+              {positiveFeedbackLabels[id]} ×
             </button>
           ))}
         </div>
-      )}
-      {enabled && details.kind === "highlight" && (
-        <fieldset className="chart-flag-feedback" disabled={disabled}>
-          <legend>Positive feedback</legend>
-          {Object.entries(positiveFeedbackLabels).map(([id, label]) => {
-            const selected = details.positiveFeedback ?? [];
-            return (
-              <label key={id}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(id)}
-                  onChange={(e) =>
-                    onDetails({
-                      ...details,
-                      positiveFeedback: e.target.checked
-                        ? [...selected, id]
-                        : selected.filter((value) => value !== id),
-                    })
-                  }
-                />
-                {label}
-              </label>
-            );
-          })}
-        </fieldset>
       )}
     </div>
   );

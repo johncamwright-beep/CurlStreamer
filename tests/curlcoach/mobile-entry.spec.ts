@@ -115,11 +115,9 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
     .getByLabel("Private coaching note")
     .fill("Mobile tab preservation");
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
-  const flagAudience = page.getByRole("group", { name: "Flag audience" });
-  await expect(
-    flagAudience.getByRole("button", { name: /^Player/ }),
-  ).toHaveAttribute("aria-pressed", "true");
-  await flagAudience.getByRole("button", { name: "Team" }).click();
+  const flagAudience = page.getByRole("switch", { name: "Team flag" });
+  await expect(flagAudience).not.toBeChecked();
+  await flagAudience.click();
   await page
     .getByRole("tab", { name: "Shot Flags", exact: true })
     .press("Home");
@@ -196,9 +194,7 @@ test("phone and desktop tabs preserve the whole shot, static context and fixed a
   await page.getByRole("tab", { name: "Technical", exact: true }).click();
   await expect(page.getByLabel("Line", { exact: true })).toHaveValue("Wide");
   await page.getByRole("tab", { name: "Shot Flags", exact: true }).click();
-  await expect(
-    flagAudience.getByRole("button", { name: "Team" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(flagAudience).toBeChecked();
   await expect(page.getByLabel("Miss note")).toHaveValue(
     "Mobile tab preservation",
   );

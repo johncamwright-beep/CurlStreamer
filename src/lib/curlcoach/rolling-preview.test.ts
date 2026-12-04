@@ -10,6 +10,22 @@ function frame(at: number) {
 
 afterEach(() => vi.restoreAllMocks());
 
+it("opening a cold flag picker requests a connection while a warm picker reuses its frames", async () => {
+  const requestConnection = vi.fn();
+  const buffer = createPreviewBuffer(requestConnection);
+  const signal = new AbortController().signal;
+  const waiting = buffer.flagFrames(signal);
+  expect(requestConnection).toHaveBeenCalledTimes(1);
+  buffer.append(frame(1000));
+  buffer.append(frame(1200));
+  buffer.confirmDecoded();
+  expect(await waiting).toHaveLength(2);
+  expect(await buffer.flagFrames(signal)).toHaveLength(2);
+  buffer.clear(Error("Access denied"));
+  await expect(buffer.flagFrames(signal)).rejects.toThrow("Access denied");
+  expect(requestConnection).toHaveBeenCalledTimes(1);
+});
+
 it("opens cached flag frames during a gap and refreshes only when a newer frame arrives", async () => {
   const clock = vi.spyOn(performance, "now").mockReturnValue(0);
   const buffer = createPreviewBuffer();

@@ -120,7 +120,7 @@ int wmain(int argc, WCHAR **argv)
         if (available) {
             unsigned char command[8] = {0}, ack[24] = {0}; uint32_t request_id = 0; DWORD ack_length = 8;
             if (!program_control) break;
-            if (!read_exact(input, parent, command, sizeof(command), GetTickCount64() + 2000) || (memcmp(command, "RFR1", 4) && memcmp(command, "RFS1", 4) && (!presentation_control || (memcmp(command, "RFM1", 4) && memcmp(command, "RFU1", 4))) && (!replay_control || (memcmp(command, "RPS1", 4) && memcmp(command, "RPC1", 4) && memcmp(command, "RPP1", 4) && memcmp(command, "RPX1", 4))) && (!coach_control || (memcmp(command, "CCS1", 4) && memcmp(command, "CCC1", 4))))) goto done;
+            if (!read_exact(input, parent, command, sizeof(command), GetTickCount64() + 2000) || (memcmp(command, "RFR1", 4) && memcmp(command, "RFS1", 4) && (!presentation_control || (memcmp(command, "RFM1", 4) && memcmp(command, "RFU1", 4))) && (!replay_control || (memcmp(command, "RPS1", 4) && memcmp(command, "RPC1", 4) && memcmp(command, "RPP1", 4) && memcmp(command, "RPR1", 4) && memcmp(command, "RPX1", 4))) && (!coach_control || (memcmp(command, "CCS1", 4) && memcmp(command, "CCC1", 4))))) goto done;
             memcpy(&request_id, command + 4, sizeof(request_id));
             if (!request_id) goto done;
             if (!memcmp(command, "CCS1", 4)) {
@@ -137,10 +137,11 @@ int wmain(int argc, WCHAR **argv)
                 memcpy(ack, m4_media_replay_capture(media) ? "RFA1" : "RFF1", 4);
             } else if (!memcmp(command, "RPX1", 4)) {
                 m4_media_replay_cancel(media); memcpy(ack, "RFA1", 4);
-            } else if (!memcmp(command, "RPP1", 4)) {
-                uint32_t start = 0;
+            } else if (!memcmp(command, "RPP1", 4) || !memcmp(command, "RPR1", 4)) {
+                uint32_t start = 0, end_ms = 0;
                 if (!read_exact(input, parent, &start, 4, GetTickCount64() + 2000)) goto done;
-                memcpy(ack, m4_media_replay_play(media, start) ? "RFA1" : "RFF1", 4);
+                if (!memcmp(command, "RPR1", 4) && !read_exact(input, parent, &end_ms, 4, GetTickCount64() + 2000)) goto done;
+                memcpy(ack, (memcmp(command, "RPR1", 4) || end_ms) && m4_media_replay_play(media, start, end_ms) ? "RFA1" : "RFF1", 4);
             } else if (!memcmp(command, "RFS1", 4)) {
                 uint32_t sequence, changes, age, status;
                 m4_media_program_health(media, &sequence, &changes, &age, &status);

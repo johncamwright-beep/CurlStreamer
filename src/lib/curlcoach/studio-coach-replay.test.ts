@@ -70,6 +70,12 @@ it("refuses a foreign actor, local chooser conflicts and a selection made before
     expect(await replay.play("coach-one", { ...start, startMs: 100 })).toBe(
       false,
     );
+    expect(
+      await replay.play("coach-one", { ...start, endMs: start.startMs }),
+    ).toBe(false);
+    expect(await replay.play("coach-one", { ...start, endMs: 63000 })).toBe(
+      false,
+    );
     localOpen = true;
     expect(await replay.play("coach-one", start)).toBe(false);
     localOpen = false;

@@ -10,7 +10,8 @@ import type {
   PreviewBuffer,
   PreviewFrame,
 } from "@/lib/curlcoach/rolling-preview";
-import BufferedScrubber from "./BufferedScrubber";
+import ReplayTimeline, { type ReplayRange } from "./ReplayTimeline";
+import BufferedScrubber, { BufferedPicture } from "./BufferedScrubber";
 import EntryOverlay from "./EntryOverlay";
 import FlagScrubSlider, { flagNudgeSeconds } from "./FlagScrubSlider";
 
@@ -39,6 +40,7 @@ export default function RecentVideoPicker({
   buffer,
   replay = false,
   onChoose,
+  onUseOpenTime,
 }: {
   gameId: string;
   loadClip: typeof captureShotFlagClip;
@@ -49,10 +51,12 @@ export default function RecentVideoPicker({
   autoOpen?: boolean;
   buffer?: PreviewBuffer;
   replay?: boolean;
+  onUseOpenTime?: (openedAt: string) => void;
   onChoose: (
     clip: Pick<Clip, "capturedAt" | "replayId">,
     time: number,
     duration: number,
+    endTime?: number,
   ) => void;
 }) {
   const [frozen, setFrozen] = useState<{
@@ -62,9 +66,13 @@ export default function RecentVideoPicker({
     replayId?: string;
     bufferedAge?: number;
   } | null>(null);
+  const [trim, setTrim] = useState<ReplayRange>({});
+  const [previewTime, setPreviewTime] = useState<number | null>(null);
   const [decodedAt, setDecodedAt] = useState<number | null>(null);
   const [stage, setStage] = useState("");
   const [offerDownload, setOfferDownload] = useState(false);
+  const openedAt = useRef("");
+  const [canMarkTime, setCanMarkTime] = useState(false);
   const frozenSelection = useRef<number | null>(null);
   const snapshotNumber = useRef(0);
   const [clip, setClip] = useState<Clip | null>(null);
@@ -86,6 +94,32 @@ export default function RecentVideoPicker({
   const firstFrame = useRef<FirstFrame | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
   const chosen = useRef<number | null>(null);
+  const frozenOrigin = frozen
+    ? Date.parse(frozen.capturedAt) / 1000 - frozen.duration
+    : 0;
+  const frozenFrame =
+    frozen &&
+    (frozen.frames.findLast(
+      (frame) =>
+        frame.at / 1000 <= (previewTime ?? Infinity) + frozenOrigin + 0.00001,
+    ) ??
+      frozen.frames[0]);
+  const bounds =
+    replay &&
+    (frozen?.replayId
+      ? {
+          first: frozen.frames[0].at / 1000 - frozenOrigin,
+          last:
+            frozen.frames[frozen.frames.length - 1].at / 1000 - frozenOrigin,
+        }
+      : seekWindow);
+  const trimValid =
+    bounds &&
+    trim.start !== undefined &&
+    trim.end !== undefined &&
+    Math.round(trim.start * 1000) < Math.round(trim.end * 1000) &&
+    trim.start >= bounds.first &&
+    trim.end <= bounds.last;
   const canZoom =
     seekWindow && seekWindow.last - seekWindow.first > fineScrubSeconds;
   const sliderFirst = seekWindow
@@ -135,6 +169,43 @@ export default function RecentVideoPicker({
     });
     return () => window.clearTimeout(timer);
   }, [clip, pickerOpen]);
+
+  useEffect(() => {
+    if (
+      !replay ||
+      !frozen ||
+      !playing ||
+      trim.start === undefined ||
+      trim.end === undefined
+    )
+      return;
+    const start = trim.start,
+      end = trim.end,
+      began = performance.now();
+    setPreviewTime(start);
+    const timer = window.setInterval(() => {
+      const position = Math.min(
+        end,
+        start + (performance.now() - began) / 1000,
+      );
+      setPreviewTime(position);
+      if (position >= end) setPlaying(false);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [replay, frozen, playing, trim]);
+
+  function previewReplay() {
+    if (!trimValid || trim.start === undefined) return;
+    const element = video.current;
+    if (frozen) setPlaying(!playing);
+    else if (element) {
+      if (playing) element.pause();
+      else {
+        seek(trim.start);
+        void element.play().catch(() => setPlaying(false));
+      }
+    }
+  }
 
   function movePlayhead(target: number, available: SeekWindow) {
     setTime(target);
@@ -237,11 +308,16 @@ export default function RecentVideoPicker({
     setLoading("loading");
     setClipError("");
     setStage("");
+    setPlaying(false);
+    video.current?.pause();
+    setTrim({});
+    setPreviewTime(null);
     setOfferDownload(false);
     let offerTimer: ReturnType<typeof setTimeout> | undefined;
     const deadline = window.setTimeout(() => {
       if (captureRequest.current !== controller) return;
       cancelCapture();
+      setCanMarkTime(true);
       setClipError("Recent video took too long to load.");
     }, captureTimeoutMs);
     controller.signal.addEventListener(
@@ -258,16 +334,33 @@ export default function RecentVideoPicker({
             : "Waiting for Studio frames…",
         );
         offerTimer = setTimeout(() => {
-          if (!controller.signal.aborted) setOfferDownload(true);
+          if (!controller.signal.aborted) {
+            setOfferDownload(true);
+            setCanMarkTime(true);
+          }
         }, 3500);
         const latest =
           frozen?.frames.at(-1)?.at ??
           (clip ? Date.parse(clip.capturedAt) : undefined);
-        frames = await buffer.flagFrames(controller.signal, latest);
+        // A suspended phone may rejoin before Studio has delivered a picture.
+        // Give the on-device buffer first chance, then use the native clip.
+        const frameWait = AbortSignal.timeout(7000);
+        try {
+          frames = await buffer.flagFrames(
+            AbortSignal.any([controller.signal, frameWait]),
+            latest,
+          );
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          if (!frameWait.aborted || error !== frameWait.reason) throw error;
+        }
+        clearTimeout(offerTimer);
         controller.signal.throwIfAborted();
         setOfferDownload(false);
       } else if (!download && buffer?.playable()) {
         frames = buffer.snapshot();
+      } else if (replay) {
+        buffer?.requestConnection?.();
       }
       if (frames) {
         try {
@@ -349,27 +442,32 @@ export default function RecentVideoPicker({
         } catch (error) {
           if (controller.signal.aborted) return;
           if (error instanceof ClipAccessError) {
+            setCanMarkTime(false);
             setClipError(error.message);
             return;
           }
           if (attempt === 0) {
             setStage("");
             setLoading("retrying");
-          } else
+          } else {
+            setCanMarkTime(true);
             setClipError(
               error instanceof Error
                 ? error.message
                 : "Could not load recent video.",
             );
+          }
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted) {
+        setCanMarkTime(!(error instanceof ClipAccessError));
         setClipError(
           error instanceof Error
             ? error.message
             : "Could not load recent video.",
         );
+      }
     } finally {
       clearTimeout(offerTimer);
       window.clearTimeout(deadline);
@@ -388,10 +486,15 @@ export default function RecentVideoPicker({
 
   function closePicker() {
     setPickerOpen(false);
+    setPlaying(false);
     cancelCapture();
     video.current?.pause();
-    if (selectedClipUrl.current !== clipUrl.current) clearClip();
+    if (replay || selectedClipUrl.current !== clipUrl.current) clearClip();
     if (!preload || frozenSelection.current === null) setFrozen(null);
+    if (replay) {
+      setTrim({});
+      setPreviewTime(null);
+    }
   }
 
   function failVideo(element: HTMLVideoElement) {
@@ -401,6 +504,24 @@ export default function RecentVideoPicker({
   }
 
   function chooseStart() {
+    if (replay) {
+      const snapshot = frozen ?? clip;
+      if (
+        !snapshot?.replayId ||
+        !trimValid ||
+        trim.start === undefined ||
+        trim.end === undefined ||
+        loading ||
+        playing ||
+        clipError ||
+        (frozen
+          ? decodedAt !== frozenFrame?.at
+          : !settled || startingVideo || video.current?.seeking)
+      )
+        return false;
+      onChoose(snapshot, trim.start, snapshot.duration, trim.end);
+      return;
+    }
     if (frozen) {
       if (
         decodedAt === null ||
@@ -462,9 +583,15 @@ export default function RecentVideoPicker({
         (frozen
           ? decodedAt === null
           : startingVideo || !seekWindow || !settled || playing) ||
-        (replay && !!clipError)
+        (replay &&
+          (playing ||
+            !!clipError ||
+            !trimValid ||
+            (!!frozen && decodedAt !== frozenFrame?.at)))
       }
       onOpen={() => {
+        openedAt.current = new Date().toISOString();
+        setCanMarkTime(false);
         setPickerOpen(true);
         if (!clip && !frozen) void capture();
         else if (
@@ -505,12 +632,26 @@ export default function RecentVideoPicker({
         </button>
       )}
       {clipError && <p role="alert">{clipError}</p>}
+      {pickerOpen && onUseOpenTime && canMarkTime && !clip && !frozen && (
+        <button
+          type="button"
+          onClick={(event) => {
+            onUseOpenTime(openedAt.current);
+            event.currentTarget.closest("dialog")?.close();
+          }}
+        >
+          Use time I opened video
+        </button>
+      )}
       {!!frozen?.bufferedAge && frozen.bufferedAge >= 4 && (
         <p>
           Buffered footage ended {frozen.bufferedAge} seconds before opening.
         </p>
       )}
-      {pickerOpen && frozen && (
+      {pickerOpen && replay && frozenFrame && (
+        <BufferedPicture frame={frozenFrame} onFrame={setDecodedAt} />
+      )}
+      {pickerOpen && frozen && !replay && (
         <BufferedScrubber
           key={snapshotNumber.current}
           frames={frozen.frames}
@@ -571,13 +712,15 @@ export default function RecentVideoPicker({
                 seekWindow
               ) {
                 const current = currentTarget.currentTime;
-                if (current > seekWindow.last) seek(seekWindow.last);
+                if (replay && trim.end !== undefined && current >= trim.end)
+                  seek(trim.end);
+                else if (current > seekWindow.last) seek(seekWindow.last);
                 else movePlayhead(current, seekWindow);
               }
             }}
             onError={({ currentTarget }) => failVideo(currentTarget)}
           />
-          {!loading && !startingVideo && seekWindow && (
+          {!replay && !loading && !startingVideo && seekWindow && (
             <div className="shot-flag-timeline">
               <div className="shot-flag-timeline-header">
                 <div>
@@ -602,53 +745,89 @@ export default function RecentVideoPicker({
               />
             </div>
           )}
-          <div className="shot-flag-playback">
-            <button
-              type="button"
-              aria-label="−0.25 seconds"
-              disabled={!!loading || startingVideo || !seekWindow}
-              onClick={() => seek(time - flagNudgeSeconds)}
-            >
-              −0.25 s
-            </button>
-            <button
-              type="button"
-              disabled={
-                !!loading ||
-                startingVideo ||
-                !seekWindow ||
-                (!playing && !settled)
-              }
-              onClick={() => {
-                const element = video.current;
-                if (!element) return;
-                if (playing) seek(element.currentTime);
-                else
-                  void element.play().catch((error: unknown) => {
-                    if (!(
-                      error instanceof DOMException &&
-                      error.name === "AbortError"
-                    ))
-                      failVideo(element);
-                  });
-              }}
-            >
-              {playing ? "Pause" : "Play"}
-            </button>
-            <button
-              type="button"
-              aria-label="+0.25 seconds"
-              disabled={!!loading || startingVideo || !seekWindow}
-              onClick={() => seek(time + flagNudgeSeconds)}
-            >
-              +0.25 s
-            </button>
-          </div>
+          {!replay && (
+            <div className="shot-flag-playback">
+              <button
+                type="button"
+                aria-label="−0.25 seconds"
+                disabled={!!loading || startingVideo || !seekWindow}
+                onClick={() => seek(time - flagNudgeSeconds)}
+              >
+                −0.25 s
+              </button>
+              <button
+                type="button"
+                disabled={
+                  !!loading ||
+                  startingVideo ||
+                  !seekWindow ||
+                  (!playing && !settled)
+                }
+                onClick={() => {
+                  const element = video.current;
+                  if (!element) return;
+                  if (playing) seek(element.currentTime);
+                  else
+                    void element.play().catch((error: unknown) => {
+                      if (!(
+                        error instanceof DOMException &&
+                        error.name === "AbortError"
+                      ))
+                        failVideo(element);
+                    });
+                }}
+              >
+                {playing ? "Pause" : "Play"}
+              </button>
+              <button
+                type="button"
+                aria-label="+0.25 seconds"
+                disabled={!!loading || startingVideo || !seekWindow}
+                onClick={() => seek(time + flagNudgeSeconds)}
+              >
+                +0.25 s
+              </button>
+            </div>
+          )}
         </>
       )}
-      <button type="button" disabled={!!loading} onClick={() => void capture()}>
+      {pickerOpen &&
+        replay &&
+        bounds &&
+        !loading &&
+        !startingVideo &&
+        !clipError && (
+          <ReplayTimeline
+            playing={playing}
+            canPlay={!!trimValid}
+            onPlay={previewReplay}
+            key={frozen?.replayId ?? clip?.url}
+            first={bounds.first}
+            last={bounds.last}
+            range={trim}
+            onChange={(range, position) => {
+              setPlaying(false);
+              setTrim(range);
+              if (frozen) setPreviewTime(position);
+              else seek(position);
+            }}
+          />
+        )}
+      <button
+        type="button"
+        disabled={!!loading}
+        onClick={() => {
+          if (clipError) buffer?.requestConnection?.(true);
+          void capture();
+        }}
+      >
         {clipError ? "Retry recent video" : "Refresh recent video"}
       </button>
+      {offerDownload && loading && buffer && (
+        <button type="button" onClick={() => buffer.requestConnection?.(true)}>
+          Reconnect video
+        </button>
+      )}
       {offerDownload && (
         <button
           type="button"

@@ -19,6 +19,7 @@ export function readM4ProgramControlAck(
     | "RPS1"
     | "RPC1"
     | "RPP1"
+    | "RPR1"
     | "RPX1"
     | "CCS1"
     | "CCC1",
@@ -241,10 +242,12 @@ export async function startM4StudioRecorder(paths: {
         | "RPS1"
         | "RPC1"
         | "RPP1"
+        | "RPR1"
         | "RPX1"
         | "CCS1"
         | "CCC1",
       start?: number,
+      end?: number,
     ) => {
       if (!source || exited || stopPromise || controlFlight || controlFailed)
         throw fail();
@@ -297,10 +300,14 @@ export async function startM4StudioRecorder(paths: {
           child.stdout.once("error", unavailable);
           child.stdout.once("end", unavailable);
           child.once("exit", unavailable);
-          const request = Buffer.alloc(tag === "RPP1" ? 12 : 8);
+          const request = Buffer.alloc(
+            tag === "RPR1" ? 16 : tag === "RPP1" ? 12 : 8,
+          );
           request.write(tag);
           request.writeUInt32LE(id, 4);
-          if (tag === "RPP1") request.writeUInt32LE(start!, 8);
+          if (tag === "RPP1" || tag === "RPR1")
+            request.writeUInt32LE(start!, 8);
+          if (tag === "RPR1") request.writeUInt32LE(end!, 12);
           child.stdin.write(request, (error) => {
             request.fill(0);
             if (error) unavailable();
@@ -319,12 +326,14 @@ export async function startM4StudioRecorder(paths: {
         | "RPS1"
         | "RPC1"
         | "RPP1"
+        | "RPR1"
         | "RPX1"
         | "CCS1"
         | "CCC1",
       start?: number,
+      end?: number,
     ) => {
-      const next = controlQueue.then(() => commandNow(tag, start));
+      const next = controlQueue.then(() => commandNow(tag, start, end));
       controlQueue = next.catch(() => undefined);
       return next;
     };
@@ -369,16 +378,22 @@ export async function startM4StudioRecorder(paths: {
     let captureRevision = 0;
     let clipLoad: Promise<Buffer> | null = null;
     const replayCommand = async (
-      tag: "RPC1" | "RPP1" | "RPX1",
+      tag: "RPC1" | "RPP1" | "RPR1" | "RPX1",
       start?: number,
+      end?: number,
     ) => {
       if (!paths.replayControl) throw fail();
       if (
-        tag === "RPP1" &&
+        (tag === "RPP1" || tag === "RPR1") &&
         (!Number.isInteger(start) || start! < 0 || start! > 90000 || !clipId)
       )
         throw fail();
-      const ack = await command(tag, start);
+      if (
+        tag === "RPR1" &&
+        (!Number.isInteger(end) || end! <= start! || end! > 90000)
+      )
+        throw fail();
+      const ack = await command(tag, start, end);
       try {
         if (ack.subarray(0, 4).toString("ascii") !== "RFA1") throw fail();
       } finally {
@@ -422,9 +437,13 @@ export async function startM4StudioRecorder(paths: {
               clipId = null;
               capturePending = true;
             },
-            async play(startMs: number, id: string) {
+            async play(startMs: number, id: string, endMs?: number) {
               if (id !== clipId || !clipBytes) throw fail();
-              await replayCommand("RPP1", startMs);
+              await replayCommand(
+                endMs === undefined ? "RPP1" : "RPR1",
+                startMs,
+                endMs,
+              );
             },
             async cancel() {
               await replayCommand("RPX1");

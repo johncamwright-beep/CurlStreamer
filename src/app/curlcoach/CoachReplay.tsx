@@ -21,7 +21,7 @@ export default function CoachReplay({
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => () => pending.current?.abort(), []);
-  async function send(clipId: string, start: number) {
+  async function send(clipId: string, start: number, end: number) {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -33,6 +33,7 @@ export default function CoachReplay({
         clipId,
         Math.round(start * 1000),
         controller.signal,
+        Math.round(end * 1000),
       );
       if (!controller.signal.aborted) setMessage("Replay sent to stream.");
     } catch (error) {
@@ -59,8 +60,9 @@ export default function CoachReplay({
           title="Load video"
           doneLabel="Send to stream"
           positionLabel="Replay start"
-          onChoose={(clip, time) => {
-            if (clip.replayId) void send(clip.replayId, time);
+          onChoose={(clip, start, _duration, end) => {
+            if (clip.replayId && end !== undefined)
+              void send(clip.replayId, start, end);
           }}
         />
       </fieldset>

@@ -435,6 +435,6 @@ bool m4_media_enable_coach(m4_media *m, const wchar_t *cache)
 bool m4_media_coach_capture(m4_media *m) { return m && studio_coach_capture(m->coach); }
 void m4_media_coach_status(m4_media *m, uint32_t *state, uint32_t *available) { studio_coach_status(m ? m->coach : NULL, state, available); }
 bool m4_media_replay_capture(m4_media *m) { return m && studio_replay_capture(m->replay); }
-bool m4_media_replay_play(m4_media *m, uint32_t start) { return m && studio_replay_play(m->replay, start); }
+bool m4_media_replay_play(m4_media *m, uint32_t start, uint32_t end) { return m && studio_replay_play(m->replay, start, end); }
 void m4_media_replay_cancel(m4_media *m) { if (m) studio_replay_return(m->replay); }
 void m4_media_replay_status(m4_media *m, uint32_t *state, uint32_t *duration, uint32_t *available) { studio_replay_status(m ? m->replay : NULL, state, duration, available); }

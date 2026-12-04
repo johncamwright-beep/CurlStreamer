@@ -10,6 +10,7 @@ export const replaySelection = z
   .object({
     clipId: z.uuid(),
     startMs: z.number().int().min(0).max(90000),
+    endMs: z.number().int().positive().max(90000).optional(),
   })
   .strict();
 
@@ -203,7 +204,10 @@ export function studioCoachReplay(
         replay?.state !== 3 ||
         replay.clipId !== selection.clipId ||
         selection.startMs < Math.max(0, replay.durationMs - 60000) ||
-        selection.startMs > replay.durationMs - 250
+        selection.startMs > replay.durationMs - 250 ||
+        (selection.endMs !== undefined &&
+          (selection.endMs <= selection.startMs ||
+            selection.endMs > replay.durationMs))
       )
         return false;
       // Consume before crossing the native bridge, including on a lost receipt.

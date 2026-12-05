@@ -31,7 +31,6 @@ function render(
   role: NonNullable<AccountContext["membership"]>["role"],
   games: ScheduledGameRecord[] = [game],
   sessions: DashboardBroadcast[] = [],
-  emailGameReports = false,
 ) {
   return renderToStaticMarkup(
     <GamesDashboard
@@ -39,7 +38,6 @@ function render(
         profile: { display_name: "User", status: "active" },
         membership: { role, organization_id: "org", teamName: "Club" },
       }}
-      emailGameReports={emailGameReports}
       games={games}
       events={[]}
       seasons={[]}
@@ -49,13 +47,14 @@ function render(
   );
 }
 describe("dashboard role controls", () => {
-  it("offers a game report preview beside ShotTracker only with coaching access", () => {
-    expect(render("owner")).not.toContain("Preview game reports for ");
-    const page = render("owner", [game], [], true);
-    expect(page).toMatch(/ShotTracker<\/a>.*?Preview game reports for /);
-    expect(page).toContain("/shot-tracker/reports?gameId=one");
-    expect(page).not.toContain("Email reports");
-  });
+  it.each(["active", "completed"] as const)(
+    "links %s games to ShotTracker without a report preview action",
+    (status) => {
+      const page = render("owner", [{ ...game, status }]);
+      expect(page).toContain("ShotTracker</a>");
+      expect(page).not.toContain("/shot-tracker/reports");
+    },
+  );
   it.each(["owner", "team_admin"] as const)(
     "offers completed Edit game to %s in its action menu",
     (role) => {

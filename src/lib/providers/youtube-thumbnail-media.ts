@@ -1,5 +1,10 @@
 import "server-only";
 import sharp from "sharp";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+// Commissioned artwork belongs only to this organization, never inferred from a team name.
+export const MATCH_CARD_ORGANIZATION = "3adefedd-7737-4bd5-9616-8c0125206681";
 import { z } from "zod";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -89,6 +94,14 @@ export async function prepareThumbnailImage(
 export async function loadScheduledThumbnailMedia(organizationId: string) {
   try {
     z.uuid().parse(organizationId);
+    if (organizationId === MATCH_CARD_ORGANIZATION) {
+      const backdrop = await readFile(
+        join(process.cwd(), "public/branding/team-benning-match-card.png"),
+      );
+      return {
+        matchBackdrop: `data:image/png;base64,${backdrop.toString("base64")}`,
+      };
+    }
     const { data, error } = await createAdminSupabaseClient()
       .from("team_public_profiles")
       .select("logo_url,settings")

@@ -53,9 +53,11 @@ function useReportRead<T>(url: string) {
 export default function GamePreview({
   game,
   reportKey,
+  onFlagLinked,
 }: {
   game: GameReportItem;
   reportKey: string;
+  onFlagLinked?: () => void;
 }) {
   const preview = useReportRead<Preview>(
     endpoint +
@@ -157,7 +159,16 @@ export default function GamePreview({
           </p>
         ))}
       </div>
-      <ReportSheet {...report.layout} group={report.key === "team"} />
+      <ReportSheet
+        {...report.layout}
+        group={report.key === "team"}
+        onFlagLinked={() => {
+          setNotice("");
+          setStale(false);
+          preview.reload();
+          onFlagLinked?.();
+        }}
+      />
       <dialog
         className="game-email-dialog"
         ref={confirm}

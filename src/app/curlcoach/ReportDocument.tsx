@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { ReportLayout } from "@/lib/curlcoach/report-pdf";
 import { ShotMetrics } from "./ShotMetrics";
+import { LinkFlagShot } from "./LinkFlagShot";
 import ReportComparison from "./ReportComparison";
 import {
   reportContent,
@@ -14,9 +15,11 @@ import type { SavedReport } from "@/lib/curlcoach/reports";
 export default function ReportDocument({
   report,
   eventName,
+  onFlagLinked,
 }: {
   report: SavedReport;
   eventName: string;
+  onFlagLinked?: () => void | Promise<void>;
 }) {
   return (
     <ReportSheet
@@ -26,6 +29,7 @@ export default function ReportDocument({
       cards={reportSummaryCards(report)}
       blocks={reportContent(report)}
       group={isGroupReport(report)}
+      onFlagLinked={onFlagLinked}
     />
   );
 }
@@ -37,8 +41,10 @@ export function ReportSheet({
   cards,
   blocks,
   group,
+  onFlagLinked,
 }: Pick<ReportLayout, "title" | "subtitle" | "header" | "cards" | "blocks"> & {
   group: boolean;
+  onFlagLinked?: () => void | Promise<void>;
 }) {
   const titleId = useId();
   return (
@@ -358,9 +364,27 @@ export function ReportSheet({
                       </>
                     )}
                   </h5>
-                  <p className="report-note">{flag.type}</p>
+                  {flag.unlinkedReview && (
+                    <p className="report-note">Charted shot not linked.</p>
+                  )}
+                  {!flag.unlinkedReview && !flag.metrics?.length && (
+                    <p className="report-note">{flag.type}</p>
+                  )}
                   {flag.metrics && <ShotMetrics metrics={flag.metrics} />}
-                  {flag.note && <p>{flag.note}</p>}
+                  {flag.note && (
+                    <p>
+                      <strong>Coach feedback</strong>
+                      <br />
+                      {flag.note}
+                    </p>
+                  )}
+                  {flag.unlinkedReview && onFlagLinked && (
+                    <LinkFlagShot
+                      gameId={flag.gameId}
+                      review={{ id: flag.shotId, ...flag.unlinkedReview }}
+                      onSaved={onFlagLinked}
+                    />
+                  )}
                   {flag.url ? (
                     <a
                       href={flag.url}

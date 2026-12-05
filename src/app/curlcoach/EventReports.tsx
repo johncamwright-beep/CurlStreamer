@@ -557,6 +557,11 @@ export default function EventReports({
           key={selectedGame.id}
           game={selectedGame}
           reportKey={gamePlayerId ?? "team"}
+          onFlagLinked={() => {
+            void load(lifetime.current?.signal).catch((e) =>
+              setError(e.message),
+            );
+          }}
         />
       ) : current && packet ? (
         <ReportPreview
@@ -570,7 +575,11 @@ export default function EventReports({
             packet.generatedAt
           }
         >
-          <ReportDocument report={current} eventName={packet.eventName} />
+          <ReportDocument
+            report={current}
+            eventName={packet.eventName}
+            onFlagLinked={() => load(lifetime.current?.signal)}
+          />
         </ReportPreview>
       ) : (
         !error && (

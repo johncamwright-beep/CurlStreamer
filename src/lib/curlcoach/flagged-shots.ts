@@ -2,7 +2,7 @@ import { standaloneReviewVideo } from "./standalone-review";
 import { z } from "zod";
 import { analysisGameShots } from "./advanced-analysis";
 import {
-  flagShotMetrics,
+  reportShotMetrics,
   linkedFlagShot,
   type ShotMetric,
 } from "./flag-shot-metrics";
@@ -37,6 +37,7 @@ export type ReportFlag = {
   note: string;
   url: string | null;
   estimated: boolean;
+  unlinkedReview?: { audience: "player" | "team"; playerId: string | null };
   metrics?: ShotMetric[];
   flagDetails?: import("./flag-details").FlagDetails;
 };
@@ -53,6 +54,10 @@ export function reportFlags(
 ): ReportFlag[] {
   return event.games.flatMap((game) => {
     const shots = analysisGameShots(game);
+    const shooter = (shot: (typeof shots)[number]) =>
+      game.state.roster?.find((p) => p.id === shot.playerId)?.name ??
+      game.roster?.find((p) => p.id === shot.playerId)?.name ??
+      shot.position;
     return [
       ...shots
         .filter(
@@ -67,20 +72,10 @@ export function reportFlags(
           gameId: game.id,
           shotId: shot.id,
           game: `${game.label} · vs ${game.opponent}`,
-          ...(audience === "team"
-            ? {
-                shooter:
-                  game.state.roster?.find(
-                    (player) => player.id === shot.playerId,
-                  )?.name ??
-                  game.roster?.find((player) => player.id === shot.playerId)
-                    ?.name ??
-                  shot.position,
-              }
-            : {}),
+          ...(audience === "team" ? { shooter: shooter(shot) } : {}),
           end: shot.end,
           stone: rockNumber(shot),
-          metrics: flagShotMetrics(shot),
+          metrics: reportShotMetrics(game, shot.end, shot),
           type: shot.type ?? "Shot",
           note: shot.note,
           flagDetails: shot.flagDetails,
@@ -97,14 +92,21 @@ export function reportFlags(
         .map((review) => {
           const video = standaloneReviewVideo(review, game.broadcastReview);
           const shot = linkedFlagShot(game.id, review, shots);
+          const end = shot?.end ?? review.shotContext?.end ?? null;
           return {
             gameId: game.id,
             shotId: review.id,
             game: game.label + " · vs " + game.opponent,
-            shooter: review.playerName ?? undefined,
-            end: shot?.end ?? review.shotContext?.end ?? null,
+            shooter: review.playerName ?? (shot && shooter(shot)),
+            end,
             stone: shot ? rockNumber(shot) : (review.shotContext?.shot ?? null),
-            metrics: shot ? flagShotMetrics(shot) : undefined,
+            metrics: reportShotMetrics(game, end, shot),
+            ...(!shot && {
+              unlinkedReview: {
+                audience: review.audience,
+                playerId: review.playerId,
+              },
+            }),
             type:
               review.flagDetails?.hasVideo === false
                 ? "Coaching note"

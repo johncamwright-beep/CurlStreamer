@@ -69,7 +69,12 @@ async function prepareGameReports(
       : undefined,
   ]);
   game.state = states[0];
-  await loadEventDifficulty({ ...event, games: [game] }, account.userId);
+  await loadEventDifficulty(
+    { ...event, games: [game] },
+    account.userId,
+    false,
+    true,
+  );
   const bundle = gameReportBundle(
     game,
     event.name,

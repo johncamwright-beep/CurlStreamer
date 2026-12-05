@@ -1,3 +1,4 @@
+import { thumbnailScheduleDetails } from "@/lib/providers/youtube-thumbnail-schedule";
 import { isConditionalPlayoff } from "@/lib/playoffs";
 import { formatEventGameLabel } from "@/lib/game-title";
 import { randomUUID } from "node:crypto";
@@ -338,6 +339,13 @@ export async function POST(request: Request) {
             visibility: snapshotConfig.youtubeVisibility,
             scheduledStart,
             thumbnail: {
+              ...thumbnailScheduleDetails(hierarchy.games, hierarchy.events, {
+                id: existing.id,
+                eventId: body.eventId,
+                gameNumber: body.gameNumber,
+                scheduledStart,
+                config: snapshotConfig,
+              }),
               homeName: snapshotConfig.homeName,
               awayName: snapshotConfig.awayName,
               eventName: snapshotConfig.eventName,
@@ -388,6 +396,13 @@ export async function POST(request: Request) {
           visibility: config.youtubeVisibility,
           scheduledStart,
           thumbnail: {
+            ...thumbnailScheduleDetails(hierarchy.games, hierarchy.events, {
+              id: gameId,
+              eventId: body.eventId,
+              gameNumber: body.gameNumber,
+              scheduledStart,
+              config,
+            }),
             homeName: config.homeName,
             awayName: config.awayName,
             eventName: config.eventName,
@@ -431,6 +446,11 @@ export async function POST(request: Request) {
         return hierarchyFailure({ kind: "validation" });
       try {
         await refreshScheduledYouTubeThumbnail(user, game.id, videoId, {
+          ...thumbnailScheduleDetails(
+            hierarchy.ok ? hierarchy.games : [],
+            hierarchy.ok ? hierarchy.events : [],
+            game,
+          ),
           homeName: game.config.homeName,
           awayName: game.config.awayName,
           eventName: game.config.eventName,
@@ -465,6 +485,11 @@ export async function POST(request: Request) {
         visibility: game.config.youtubeVisibility,
         scheduledStart: game.scheduledStart,
         thumbnail: {
+          ...thumbnailScheduleDetails(
+            hierarchy.ok ? hierarchy.games : [],
+            hierarchy.ok ? hierarchy.events : [],
+            game,
+          ),
           homeName: game.config.homeName,
           awayName: game.config.awayName,
           eventName: game.config.eventName,

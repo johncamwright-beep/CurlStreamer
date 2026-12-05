@@ -1,4 +1,6 @@
 "use client";
+import { isConditionalPlayoff } from "@/lib/playoffs";
+import { ConditionalPlayoffNotice } from "@/components/ConditionalPlayoffNotice";
 import { StudioCelebrations } from "@/components/StudioCelebrations";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -57,6 +59,8 @@ export function StudioSetup({
         light
       />
     );
+  if (isConditionalPlayoff(game.config))
+    return <ConditionalPlayoffNotice id={id} config={game.config} />;
   const allowed =
     organizer || ["owner", "team_admin", "game_operator"].includes(accountRole);
   if (desktop)

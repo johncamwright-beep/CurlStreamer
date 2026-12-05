@@ -94,3 +94,22 @@ describe("scheduled game titles", () => {
     ).toBe("A vs B");
   });
 });
+
+it("names conditional slots without claiming team participation", () => {
+  expect(
+    formatCanonicalGameTitle({
+      homeName: "Team Benning",
+      awayName: "Opponent",
+      playoffRound: "Final",
+    }),
+  ).toBe("Final — If Qualified");
+  expect(
+    formatCanonicalGameTitle({
+      homeName: "Team Benning",
+      awayName: "Opponent",
+      eventName: "Event",
+      playoffRound: "Final",
+      playoffConfirmed: true,
+    }),
+  ).toBe("Team Benning vs Opponent — Event · Final");
+});

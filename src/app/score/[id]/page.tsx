@@ -1,4 +1,6 @@
 "use client";
+import { isConditionalPlayoff } from "@/lib/playoffs";
+import { ConditionalPlayoffNotice } from "@/components/ConditionalPlayoffNotice";
 import { StudioTroubleshooting } from "@/components/StudioTroubleshooting";
 import { StudioReplay } from "@/components/StudioReplay";
 import { StudioCelebrations } from "@/components/StudioCelebrations";
@@ -105,6 +107,7 @@ function ScorerGame({ id }: { id: string }) {
       !desktop ||
       terminal ||
       !game ||
+      isConditionalPlayoff(game.config) ||
       !(accountOperator || organizerAccess) ||
       sponsorsInitialized.current
     )
@@ -194,6 +197,8 @@ function ScorerGame({ id }: { id: string }) {
       </main>
     );
   if (!game) return <main className="p-8">Loading controls…</main>;
+  if (isConditionalPlayoff(game.config))
+    return <ConditionalPlayoffNotice id={id} config={game.config} />;
   const cameraAudio = Object.fromEntries(
     (["camera-home", "camera-away"] as const).map((role) => [
       role,

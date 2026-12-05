@@ -1,8 +1,11 @@
+import { playoffRounds } from "./playoffs";
 import { CELEBRATION_TEMPLATE_IDS } from "./player-celebrations";
 import { z } from "zod";
 import { youtubeWatchUrlSchema } from "@/lib/youtube-watch";
 export const gameSchema = z
   .object({
+    playoffRound: z.enum(playoffRounds).nullish(),
+    playoffConfirmed: z.boolean().optional(),
     eventName: z.string().trim().min(2).max(100),
     homeName: z.string().trim().min(1).max(50),
     awayName: z.string().trim().min(1).max(50),

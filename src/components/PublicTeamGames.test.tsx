@@ -289,3 +289,25 @@ it("returns to Recent after the event ends and never spotlights an unpublished e
     expect(html).toContain('<option value="recent" selected="">');
   }
 });
+
+it("shows an unconfirmed playoff round instead of the team matchup", () => {
+  const html = renderToStaticMarkup(
+    <PublicTeamGames
+      games={[
+        {
+          ...game("playoff", "Orion", "2026-10-23T15:00:00Z"),
+          playoffRound: "Final",
+          playoffConfirmed: false,
+          home: "Team Benning",
+        },
+      ]}
+      eventDetails={[activeEvent]}
+      upcoming
+      results
+      now={now}
+    />,
+  );
+  expect(html).toContain("Final — If Qualified");
+  expect(html).not.toContain("Team Benning");
+  expect(html).not.toContain("Watch on YouTube");
+});

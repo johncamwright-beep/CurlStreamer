@@ -1,3 +1,4 @@
+import type { PlayoffConfig } from "./playoffs";
 import type { CelebrationCue } from "./player-celebrations";
 export type Team = "home" | "away";
 export type Role = "camera-home" | "camera-away" | "scorer";
@@ -11,7 +12,7 @@ export type Layout = "split" | "home" | "away" | "none";
 export type SponsorStyle = "fullscreen" | "overlay";
 export type CameraFraming = "fill" | "contain";
 
-export interface GameConfig {
+export interface GameConfig extends PlayoffConfig {
   homeLogoUrl?: string;
   eventName: string;
   homeName: string;

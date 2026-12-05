@@ -1,10 +1,11 @@
+import { playoffTitle, type PlayoffConfig } from "./playoffs";
 import type { GameConfig } from "@/lib/types";
 
 export function normalizeTitleWhitespace(value: string | null | undefined) {
   return value?.trim().replace(/\s+/gu, " ") ?? "";
 }
 
-export type GameTitleParts = {
+export type GameTitleParts = PlayoffConfig & {
   homeName?: string | null;
   awayName?: string | null;
   eventName?: string | null;
@@ -29,6 +30,8 @@ export function formatEventGameLabel(
 
 /** Formats a title exclusively from the participant and event snapshots. */
 export function formatCanonicalGameTitle(parts: GameTitleParts) {
+  const conditionalTitle = playoffTitle(parts);
+  if (conditionalTitle) return conditionalTitle;
   if (parts.structured === false) {
     const legacy = normalizeTitleWhitespace(parts.legacyTitle);
     if (legacy) return legacy;
@@ -36,12 +39,18 @@ export function formatCanonicalGameTitle(parts: GameTitleParts) {
   const home = normalizeTitleWhitespace(parts.homeName) || "TBD";
   const awayValue = normalizeTitleWhitespace(parts.awayName);
   const away = !awayValue || awayValue === "Opponent TBD" ? "TBD" : awayValue;
-  const event = formatEventGameLabel(parts.eventName, parts.gameNumber);
+  const event = [
+    formatEventGameLabel(parts.eventName, parts.gameNumber),
+    parts.playoffRound,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return `${home} vs ${away}${event ? ` — ${event}` : ""}`;
 }
 
 export function canonicalTitleFromConfig<
-  T extends Pick<GameConfig, "eventName" | "homeName" | "awayName">,
+  T extends Pick<GameConfig, "eventName" | "homeName" | "awayName"> &
+    PlayoffConfig,
 >(
   config: T,
   eventName: string | null = config.eventName === "Single Game"
@@ -50,6 +59,8 @@ export function canonicalTitleFromConfig<
 ) {
   const canonicalEvent = formatEventGameLabel(eventName);
   return formatCanonicalGameTitle({
+    playoffRound: config.playoffRound,
+    playoffConfirmed: config.playoffConfirmed,
     homeName: config.homeName,
     awayName: config.awayName,
     eventName: canonicalEvent,

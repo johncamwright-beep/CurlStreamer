@@ -258,3 +258,23 @@ describe("dashboard role controls", () => {
     );
   });
 });
+
+it("offers qualification editing without game-day controls for a conditional playoff", () => {
+  const html = render("owner", [
+    {
+      ...game,
+      opponentId: null,
+      config: {
+        ...game.config,
+        homeName: "Team Benning",
+        playoffRound: "Semifinal",
+        playoffConfirmed: false,
+      },
+    },
+  ]);
+  expect(html).toContain("Semifinal — If Qualified");
+  expect(html).toContain("Edit playoff game");
+  expect(html).not.toContain("Team Benning");
+  expect(html).not.toContain("/score/one");
+  expect(html).not.toContain("ShotTracker:");
+});

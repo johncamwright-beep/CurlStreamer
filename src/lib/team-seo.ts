@@ -1,3 +1,4 @@
+import { isConditionalPlayoff } from "./playoffs";
 import type { TeamPageSettings } from "./team-page-settings";
 import { throwingPositions } from "./team-page-settings";
 import type { Metadata } from "next";
@@ -107,7 +108,9 @@ export function teamStructuredData(
       ...(s.upcoming
         ? {
             event: games
-              .filter((g) => !g.completed && g.scheduled)
+              .filter(
+                (g) => !g.completed && g.scheduled && !isConditionalPlayoff(g),
+              )
               .map((g) => ({
                 "@type": "SportsEvent",
                 name: `${g.home} vs ${g.away}${g.event ? ` — ${g.event}` : ""}${g.number ? ` · Game ${g.number}` : ""}`,

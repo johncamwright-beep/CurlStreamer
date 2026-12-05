@@ -1,4 +1,5 @@
 "use client";
+import { playoffRounds, type PlayoffRound } from "@/lib/playoffs";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type {
@@ -163,8 +164,16 @@ export function GameCreationForm({
           editing.config.awayName)
       : "",
   );
+  const [playoffRound, setPlayoffRound] = useState<PlayoffRound | "">(
+    editing?.config.playoffRound ?? "",
+  );
+  const [playoffConfirmed, setPlayoffConfirmed] = useState(
+    editing?.config.playoffConfirmed ?? false,
+  );
+  const conditionalPlayoff = Boolean(playoffRound && !playoffConfirmed);
   const opponentTbd = opponentChoice === "__tbd";
   const validOpponent =
+    conditionalPlayoff ||
     opponentTbd ||
     Boolean(
       opponentChoice &&
@@ -255,9 +264,15 @@ export function GameCreationForm({
     (e) => e.seasonId === seasonId && !e.archivedAt,
   );
   const selectedEvent = availableEvents.find((e) => e.id === eventId);
-  const homeTeamName = editing?.config.homeName ?? teamName;
+  const homeTeamName = conditionalPlayoff
+    ? "If Qualified"
+    : editing?.config.playoffRound
+      ? teamName
+      : (editing?.config.homeName ?? teamName);
   const effectiveTimezone = timezone;
   const canonicalTitle = formatCanonicalGameTitle({
+    playoffRound: playoffRound || null,
+    playoffConfirmed,
     homeName: homeTeamName,
     awayName: opponentTbd ? null : opponentSearch,
     eventName: selectedEvent?.name ?? null,
@@ -280,6 +295,10 @@ export function GameCreationForm({
   const youtubeTitle = titleCustomized ? customTitle : generatedTitle;
   function chooseEvent(value: string) {
     setEventId(value);
+    if (!value) {
+      setPlayoffRound("");
+      setPlayoffConfirmed(false);
+    }
     setGameNumberText(
       editing && value === editing.eventId
         ? (editing.gameNumber?.toString() ?? "")
@@ -454,6 +473,7 @@ export function GameCreationForm({
     }
     const trimmedTitle = youtubeTitle.trim();
     if (
+      !conditionalPlayoff &&
       youtubeEnabled &&
       (trimmedTitle.length < 2 || trimmedTitle.length > 100)
     ) {
@@ -486,12 +506,16 @@ export function GameCreationForm({
           : { gameId: creationGameId.current }),
         seasonId,
         eventId: eventId || null,
-        ...(opponentTbd ? {} : { opponentId: opponentChoice }),
+        ...(conditionalPlayoff || opponentTbd
+          ? {}
+          : { opponentId: opponentChoice }),
         scheduledDate: date,
         scheduledTime: form.get("scheduledTime"),
         timezone,
         gameNumber,
         config: {
+          playoffRound: playoffRound || null,
+          playoffConfirmed,
           eventName: formatEventGameLabel(
             selectedEvent?.name ?? "Single Game",
             gameNumber,
@@ -501,8 +525,9 @@ export function GameCreationForm({
           homeColor,
           awayColor,
           scheduledEnds: ends,
-          youtubeEnabled,
-          sharedYoutubeWatchUrl: youtubeEnabled ? "" : sharedYoutubeWatchUrl,
+          youtubeEnabled: !conditionalPlayoff && youtubeEnabled,
+          sharedYoutubeWatchUrl:
+            conditionalPlayoff || youtubeEnabled ? "" : sharedYoutubeWatchUrl,
           youtubeTitle: youtubeEnabled
             ? trimmedTitle
             : (trimmedTitle.length >= 2 ? trimmedTitle : generatedTitle).slice(
@@ -672,6 +697,48 @@ export function GameCreationForm({
               </div>
             </div>
             <label className="setup-field">
+              Playoffs
+              <select
+                value={playoffRound}
+                disabled={!eventId}
+                onChange={(event) => {
+                  setPlayoffRound(event.target.value as PlayoffRound | "");
+                  setTitleCustomized(false);
+                  setPlayoffConfirmed(
+                    editing?.config.playoffConfirmed ?? false,
+                  );
+                  if (!editing?.config.playoffConfirmed) {
+                    setYoutubeEnabled(false);
+                    setSharedYoutubeWatchUrl("");
+                  }
+                }}
+              >
+                <option value="">None</option>
+                {playoffRounds.map((round) => (
+                  <option key={round} value={round}>
+                    {round}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {editing && playoffRound && (
+              <label className="setup-field">
+                Participation
+                <select
+                  value={playoffConfirmed ? "confirmed" : "conditional"}
+                  onChange={(event) => {
+                    setPlayoffConfirmed(event.target.value === "confirmed");
+                    setTitleCustomized(false);
+                  }}
+                >
+                  {!editing.config.playoffConfirmed && (
+                    <option value="conditional">If Qualified</option>
+                  )}
+                  <option value="confirmed">Qualified — add our team</option>
+                </select>
+              </label>
+            )}
+            <label className="setup-field">
               Date
               <input
                 required
@@ -712,7 +779,7 @@ export function GameCreationForm({
                   }
                   value={opponentChoice}
                   displayName={opponentSearch}
-                  disabled={busy}
+                  disabled={busy || conditionalPlayoff}
                   showDropdown
                   onSelect={(choice, name) => {
                     setOpponentChoice(choice);
@@ -724,7 +791,7 @@ export function GameCreationForm({
                   type="button"
                   className="setup-add"
                   aria-label="Create new opponent"
-                  disabled={!seasonId}
+                  disabled={!seasonId || conditionalPlayoff}
                   onClick={() => setOpponentDialog(true)}
                 >
                   <span aria-hidden="true">+</span>
@@ -807,114 +874,119 @@ export function GameCreationForm({
               </div>
             )}
           </section>
-          <section className="setup-section" aria-labelledby="setup-youtube">
-            <div className="setup-section-heading">
-              <h2 id="setup-youtube">YouTube streaming</h2>
-              <SetupSwitch
-                name="YouTube streaming"
-                stateText={youtubeEnabled ? "On" : "Off"}
-                checked={youtubeEnabled}
-                onChange={setYoutubeEnabled}
-              />
-            </div>
-            {youtubeEnabled ? (
-              <>
-                {youtubeNeedsRecovery && (
-                  <p role="status" className="setup-help">
-                    This game is saved, but its YouTube watch link is not ready.
-                    Save and retry YouTube below. You do not need to recreate
-                    the game.
-                  </p>
-                )}
-                <div className="setup-youtube-fields">
-                  <div className="setup-field setup-visibility">
-                    {editing?.config.youtubeVisibility === "private" ? (
-                      <label className="setup-field">
-                        Broadcast visibility
-                        <select
-                          value={visibility}
-                          disabled={visibilityLocked}
-                          aria-describedby={
-                            visibilityLocked
-                              ? "setup-visibility-lock"
-                              : undefined
-                          }
-                          onChange={(event) =>
-                            setVisibility(
-                              event.target.value as typeof visibility,
-                            )
-                          }
-                        >
-                          <option value="unlisted">Unlisted</option>
-                          <option value="public">Public</option>
-                          <option value="private">Private</option>
-                        </select>
-                      </label>
-                    ) : (
-                      <>
-                        <span>Broadcast visibility</span>
-                        <span id="setup-visibility-options" className="sr-only">
-                          Off is Unlisted. On is Public.
-                        </span>
-                        <SetupSwitch
-                          name="Broadcast visibility"
-                          stateText={
-                            visibility === "public" ? "Public" : "Unlisted"
-                          }
-                          checked={visibility === "public"}
-                          disabled={visibilityLocked}
-                          describedBy={
-                            visibilityLocked
-                              ? "setup-visibility-options setup-visibility-lock"
-                              : "setup-visibility-options"
-                          }
-                          onChange={(checked) =>
-                            setVisibility(checked ? "public" : "unlisted")
-                          }
-                        />
-                      </>
-                    )}
-                    {visibilityLocked && (
-                      <p id="setup-visibility-lock" className="setup-help">
-                        Visibility is fixed once the YouTube watch page
-                        reservation begins.
-                      </p>
-                    )}
-                  </div>
-                  <label className="setup-field">
-                    YouTube title
-                    <input
-                      required
-                      minLength={2}
-                      maxLength={100}
-                      name="youtubeTitle"
-                      value={youtubeTitle}
-                      onChange={(event) => {
-                        setCustomTitle(event.target.value);
-                        setTitleCustomized(true);
-                      }}
-                    />
-                  </label>
-                </div>
-                <a href="/settings/youtube" className="setup-youtube-link">
-                  Manage YouTube connection <span aria-hidden="true">→</span>
-                </a>
-              </>
-            ) : (
-              <label className="setup-field setup-shared-link">
-                Paste the YouTube link
-                <input
-                  type="url"
-                  name="sharedYoutubeWatchUrl"
-                  value={sharedYoutubeWatchUrl}
-                  onChange={(event) =>
-                    setSharedYoutubeWatchUrl(event.target.value)
-                  }
-                  placeholder="https://youtube.com/watch?v=..."
+          {!conditionalPlayoff && (
+            <section className="setup-section" aria-labelledby="setup-youtube">
+              <div className="setup-section-heading">
+                <h2 id="setup-youtube">YouTube streaming</h2>
+                <SetupSwitch
+                  name="YouTube streaming"
+                  stateText={youtubeEnabled ? "On" : "Off"}
+                  checked={youtubeEnabled}
+                  onChange={setYoutubeEnabled}
                 />
-              </label>
-            )}
-          </section>
+              </div>
+              {youtubeEnabled ? (
+                <>
+                  {youtubeNeedsRecovery && (
+                    <p role="status" className="setup-help">
+                      This game is saved, but its YouTube watch link is not
+                      ready. Save and retry YouTube below. You do not need to
+                      recreate the game.
+                    </p>
+                  )}
+                  <div className="setup-youtube-fields">
+                    <div className="setup-field setup-visibility">
+                      {editing?.config.youtubeVisibility === "private" ? (
+                        <label className="setup-field">
+                          Broadcast visibility
+                          <select
+                            value={visibility}
+                            disabled={visibilityLocked}
+                            aria-describedby={
+                              visibilityLocked
+                                ? "setup-visibility-lock"
+                                : undefined
+                            }
+                            onChange={(event) =>
+                              setVisibility(
+                                event.target.value as typeof visibility,
+                              )
+                            }
+                          >
+                            <option value="unlisted">Unlisted</option>
+                            <option value="public">Public</option>
+                            <option value="private">Private</option>
+                          </select>
+                        </label>
+                      ) : (
+                        <>
+                          <span>Broadcast visibility</span>
+                          <span
+                            id="setup-visibility-options"
+                            className="sr-only"
+                          >
+                            Off is Unlisted. On is Public.
+                          </span>
+                          <SetupSwitch
+                            name="Broadcast visibility"
+                            stateText={
+                              visibility === "public" ? "Public" : "Unlisted"
+                            }
+                            checked={visibility === "public"}
+                            disabled={visibilityLocked}
+                            describedBy={
+                              visibilityLocked
+                                ? "setup-visibility-options setup-visibility-lock"
+                                : "setup-visibility-options"
+                            }
+                            onChange={(checked) =>
+                              setVisibility(checked ? "public" : "unlisted")
+                            }
+                          />
+                        </>
+                      )}
+                      {visibilityLocked && (
+                        <p id="setup-visibility-lock" className="setup-help">
+                          Visibility is fixed once the YouTube watch page
+                          reservation begins.
+                        </p>
+                      )}
+                    </div>
+                    <label className="setup-field">
+                      YouTube title
+                      <input
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        name="youtubeTitle"
+                        value={youtubeTitle}
+                        onChange={(event) => {
+                          setCustomTitle(event.target.value);
+                          setTitleCustomized(true);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <a href="/settings/youtube" className="setup-youtube-link">
+                    Manage YouTube connection <span aria-hidden="true">→</span>
+                  </a>
+                </>
+              ) : (
+                <label className="setup-field setup-shared-link">
+                  Paste the YouTube link
+                  <input
+                    type="url"
+                    name="sharedYoutubeWatchUrl"
+                    value={sharedYoutubeWatchUrl}
+                    onChange={(event) =>
+                      setSharedYoutubeWatchUrl(event.target.value)
+                    }
+                    placeholder="https://youtube.com/watch?v=..."
+                  />
+                </label>
+              )}
+            </section>
+          )}
         </fieldset>
         <div className="setup-section setup-actions">
           {duplicatePrompt && numberInUse && (

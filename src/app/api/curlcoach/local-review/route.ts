@@ -7,6 +7,8 @@ import { z } from "zod";
 import { labEnabled, sameOrigin } from "@/lib/curlcoach/access";
 import { requireCoachAccount } from "@/lib/curlcoach/production-access";
 import { currentShots, emptyState } from "@/lib/curlcoach/model";
+import { newChartedShotId } from "@/lib/curlcoach/charted-shot-id";
+import { rockNumber } from "@/lib/curlcoach/lineup";
 import {
   localReviewSaveSchema,
   localReviewCommand,
@@ -168,30 +170,61 @@ export async function POST(request: Request) {
           { error: "Choose a player from this team's roster." },
           { status: 400, headers },
         );
-      const { error } = await createAdminSupabaseClient().rpc(
-        "save_standalone_review",
-        {
+      const chartedShotId = input.data.chartedShotId;
+      if (chartedShotId) {
+        const shots = currentShots(current.state.events);
+        const shot = shots.find((s) => s.id === chartedShotId);
+        const slot = review.shotContext!;
+        const valid = shot
+          ? review.audience === "team" || shot.playerId === player?.id
+          : !shots.some(
+              (s) => s.end === slot.end && rockNumber(s) === slot.shot,
+            ) &&
+            chartedShotId ===
+              (await newChartedShotId(
+                current.scope.gameId,
+                current.state.events,
+                slot,
+              ));
+        if (!valid)
+          return NextResponse.json(
+            { error: "This flag no longer matches the selected shot." },
+            { status: 409, headers },
+          );
+      }
+      const admin = createAdminSupabaseClient();
+      const { error } = await admin.rpc("save_standalone_review", {
+        p_actor: current.scope.actorUserId,
+        p_org: current.scope.organizationId,
+        p_game: current.scope.gameId,
+        p_request: review.id,
+        p_audience: review.audience,
+        p_player: player?.id ?? null,
+        p_name: player?.name ?? null,
+        p_note: review.notes,
+        p_selected: review.selectedAt,
+        ...(review.flagDetails && {
+          p_flag: review.flagDetails,
+          p_end: null,
+          p_shot: null,
+        }),
+        ...(review.shotContext && {
+          p_end: review.shotContext.end,
+          p_shot: review.shotContext.shot,
+        }),
+      });
+      if (error) throw Error("Review storage unavailable");
+      if (chartedShotId) {
+        const link = await admin.rpc("link_review_to_shot", {
           p_actor: current.scope.actorUserId,
           p_org: current.scope.organizationId,
           p_game: current.scope.gameId,
-          p_request: review.id,
-          p_audience: review.audience,
+          p_review: review.id,
+          p_shot: chartedShotId,
           p_player: player?.id ?? null,
-          p_name: player?.name ?? null,
-          p_note: review.notes,
-          p_selected: review.selectedAt,
-          ...(review.flagDetails && {
-            p_flag: review.flagDetails,
-            p_end: null,
-            p_shot: null,
-          }),
-          ...(review.shotContext && {
-            p_end: review.shotContext.end,
-            p_shot: review.shotContext.shot,
-          }),
-        },
-      );
-      if (error) throw Error("Review storage unavailable");
+        });
+        if (link.error) throw Error("Review link unavailable");
+      }
       return NextResponse.json({ saved: true }, { headers });
     }
     const command = localReviewCommand(current.state, input.data);

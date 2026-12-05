@@ -39,6 +39,7 @@ import {
 } from "@/lib/curlcoach/model";
 import "./coach.css";
 import { nextTurn } from "@/lib/curlcoach/next-turn";
+import { newChartedShotId } from "@/lib/curlcoach/charted-shot-id";
 import { resolvedLineup, rockNumber } from "@/lib/curlcoach/lineup";
 import LineupDialog from "./LineupDialog";
 import ReviewSummary from "./ReviewSummary";
@@ -380,7 +381,17 @@ export default function CoachLab({
     return result;
   }
 
-  async function save(shot: Shot | null, id: string, advance = false) {
+  function getChartedShotId() {
+    if (editing) return Promise.resolve(editing);
+    if (context?.source !== "streamer" || !state)
+      return Promise.resolve(crypto.randomUUID());
+    return newChartedShotId(context.gameId, state.events, {
+      end: draft.end,
+      shot: rockNumber(draft),
+    });
+  }
+
+  async function save(shot: Shot | null, id: string | null, advance = false) {
     if (!state || closed || !started || busy) return;
     setBusy(true);
     let flagSaved = "";
@@ -421,7 +432,7 @@ export default function CoachLab({
         pendingShot.current = {
           signature,
           requestId: crypto.randomUUID(),
-          shotId: id,
+          shotId: id ?? (await getChartedShotId()),
         };
       const command = {
         requestId: pendingShot.current.requestId,
@@ -997,7 +1008,7 @@ export default function CoachLab({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const advance = !editing;
-                  void save(draft, editing ?? crypto.randomUUID(), advance);
+                  void save(draft, editing, advance);
                 }}
               >
                 <fieldset
@@ -1336,6 +1347,7 @@ export default function CoachLab({
                             key={`${metrics.scopeKey}:${context.gameId}:${shotKey}`}
                             ref={videoFlag}
                             gameId={context.gameId}
+                            getChartedShotId={getChartedShotId}
                             players={players}
                             defaultPlayerId={draft.playerId}
                             shotContext={{

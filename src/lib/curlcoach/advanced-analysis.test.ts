@@ -88,6 +88,17 @@ it("resolves flags only to a unique team rock or explicit shot in the correct ga
     shotContext: { end: shot.end, shot: rockNumber(shot) },
   };
   expect(linkedFlagShot(f.game.id, review, shots)?.id).toBe(shot.id);
+  const pinned = { ...review, linkedShotId: shot.id };
+  const corrected = { ...shot, end: shot.end + 1, grade: 0 };
+  expect(
+    linkedFlagShot(f.game.id, pinned, [
+      corrected,
+      { ...shot, id: "replacement" },
+    ]),
+  ).toBe(corrected);
+  expect(
+    linkedFlagShot(f.game.id, pinned, [{ ...shot, id: "replacement" }]),
+  ).toBeUndefined();
   expect(
     linkedFlagShot(f.game.id, review, [shot, { ...shot, id: "other" }]),
   ).toBeUndefined();

@@ -9,7 +9,25 @@ import { gameShots, sampleEvent } from "./event";
 import { withRecordedReviewTime } from "./review";
 import type { ReportPacket } from "./reports";
 import { rockNumber } from "./lineup";
+import { newChartedShotId } from "./charted-shot-id";
 import { difficultyIdentity } from "./difficulty";
+
+it("acquires the same pending shot ID across refreshes and a fresh ID when a removed rock is recharted", async () => {
+  const game = sampleEvent("shorty-example").games[0];
+  const event = game.state.events.find((e) => e.shot)!;
+  const slot = { end: event.shot!.end, shot: rockNumber(event.shot!) };
+  const id = await newChartedShotId(game.id, [], slot);
+  const unrelated = { ...event, shot: { ...event.shot!, end: slot.end + 1 } };
+  expect(await newChartedShotId(game.id, [unrelated], slot)).toBe(id);
+  const charted = { ...event, shotId: id };
+  expect(
+    await newChartedShotId(
+      game.id,
+      [charted, { ...charted, shot: null }],
+      slot,
+    ),
+  ).not.toBe(id);
+});
 
 it("shows the same recorded details for a linked player miss and a team highlight without copying private chart notes", () => {
   const event = sampleEvent("shorty-example");

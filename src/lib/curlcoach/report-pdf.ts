@@ -451,7 +451,7 @@ export async function renderReportPDF(layout: ReportLayout) {
         break;
       case "flag": {
         const { flag } = block;
-        ensure(32);
+        ensure(14);
         const shooter = flag.shooter ? `${flag.shooter} | ` : "";
         text(
           `${shooter}${flag.game}${flag.end !== null ? ` | End ${flag.end} | Stone ${flag.stone}` : ""}`,
@@ -466,10 +466,7 @@ export async function renderReportPDF(layout: ReportLayout) {
             flag.metrics.map((m) => m.label + ": " + m.value).join("  ·  "),
             9,
           );
-        if (flag.note) {
-          text("Coach feedback", 9, true);
-          text(flag.note);
-        }
+        if (flag.note) text("Coach feedback: " + flag.note, 9);
         if (flag.url) {
           ensure(8);
           pdf.setFontSize(10);
@@ -480,7 +477,7 @@ export async function renderReportPDF(layout: ReportLayout) {
             y,
             { url: flag.url },
           );
-          y += 8;
+          y += 6;
         } else if (flag.flagDetails?.hasVideo !== false)
           text("Recording unavailable.", 9, false, muted);
         break;

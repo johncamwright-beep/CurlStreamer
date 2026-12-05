@@ -354,49 +354,51 @@ export function ReportSheet({
                   className="report-flag"
                   key={`${flag.gameId}:${flag.shotId}`}
                 >
-                  <h5>
-                    {flag.shooter && `${flag.shooter} · `}
-                    {flag.game}
-                    {flag.end !== null && (
-                      <>
-                        {" "}
-                        · End {flag.end} · Stone {flag.stone}
-                      </>
+                  <div className="report-flag-body">
+                    <h5>
+                      {flag.shooter && `${flag.shooter} · `}
+                      {flag.game}
+                      {flag.end !== null && (
+                        <>
+                          {" "}
+                          · End {flag.end} · Stone {flag.stone}
+                        </>
+                      )}
+                    </h5>
+                    {flag.unlinkedReview && !onFlagLinked && (
+                      <p className="report-note">Charted shot not linked.</p>
                     )}
-                  </h5>
-                  {flag.unlinkedReview && (
-                    <p className="report-note">Charted shot not linked.</p>
-                  )}
-                  {!flag.unlinkedReview && !flag.metrics?.length && (
-                    <p className="report-note">{flag.type}</p>
-                  )}
-                  {flag.metrics && <ShotMetrics metrics={flag.metrics} />}
-                  {flag.note && (
-                    <p>
-                      <strong>Coach feedback</strong>
-                      <br />
-                      {flag.note}
-                    </p>
-                  )}
-                  {flag.unlinkedReview && onFlagLinked && (
-                    <LinkFlagShot
-                      gameId={flag.gameId}
-                      review={{ id: flag.shotId, ...flag.unlinkedReview }}
-                      onSaved={onFlagLinked}
-                    />
-                  )}
-                  {flag.url ? (
-                    <a
-                      href={flag.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Review video
-                      {flag.estimated ? " (approximate timing)" : ""}
-                    </a>
-                  ) : flag.flagDetails?.hasVideo !== false ? (
-                    <p className="report-note">Recording unavailable.</p>
-                  ) : null}
+                    {!flag.unlinkedReview && !flag.metrics?.length && (
+                      <p className="report-note">{flag.type}</p>
+                    )}
+                    {flag.metrics && <ShotMetrics metrics={flag.metrics} />}
+                    {flag.note && (
+                      <p className="report-flag-feedback">
+                        <strong>Coach feedback</strong> {flag.note}
+                      </p>
+                    )}
+                  </div>
+                  <div className="report-flag-actions">
+                    {flag.unlinkedReview && onFlagLinked && (
+                      <LinkFlagShot
+                        gameId={flag.gameId}
+                        review={{ id: flag.shotId, ...flag.unlinkedReview }}
+                        onSaved={onFlagLinked}
+                      />
+                    )}
+                    {flag.url ? (
+                      <a
+                        href={flag.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Review video
+                        {flag.estimated ? " (approximate timing)" : ""}
+                      </a>
+                    ) : flag.flagDetails?.hasVideo !== false ? (
+                      <p className="report-note">Recording unavailable.</p>
+                    ) : null}
+                  </div>
                 </div>
               );
             }

@@ -66,15 +66,16 @@ export default async function EditGamePage({
                   game.timezone ?? "UTC",
                 )
               : "Schedule not set",
-            capabilities: completed || isConditionalPlayoff(game.config)
-              ? {
-                  control: false,
-                  scoring: false,
-                  broadcast: false,
-                  editSchedule: administrator,
-                  assignOpponent: false,
-                }
-              : gameCapabilities(data.role, !game.opponentId),
+            capabilities:
+              completed || isConditionalPlayoff(game.config)
+                ? {
+                    control: false,
+                    scoring: false,
+                    broadcast: false,
+                    editSchedule: administrator,
+                    assignOpponent: false,
+                  }
+                : gameCapabilities(data.role, !game.opponentId),
           }}
         />
       </div>

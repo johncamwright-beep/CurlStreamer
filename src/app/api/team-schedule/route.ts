@@ -110,6 +110,10 @@ const messages = {
     "An opponent with that name already exists. Choose another name or edit the existing opponent.",
   ],
   service: [503, "The team schedule is temporarily unavailable."],
+  playoffActivityLocked: [
+    409,
+    "This game already has scoring or broadcast history. Keep participation confirmed, or create a new playoff slot.",
+  ],
   youtubeVisibilityLocked: [
     409,
     "YouTube visibility is fixed once its watch page is reserved or Studio is prepared. Choose Public when creating your next game.",

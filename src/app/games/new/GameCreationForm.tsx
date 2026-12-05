@@ -703,6 +703,7 @@ export function GameCreationForm({
                 disabled={!eventId}
                 onChange={(event) => {
                   setPlayoffRound(event.target.value as PlayoffRound | "");
+                  setTitleCustomized(false);
                   setPlayoffConfirmed(
                     editing?.config.playoffConfirmed ?? false,
                   );
@@ -723,9 +724,10 @@ export function GameCreationForm({
                 Participation
                 <select
                   value={playoffConfirmed ? "confirmed" : "conditional"}
-                  onChange={(event) =>
-                    setPlayoffConfirmed(event.target.value === "confirmed")
-                  }
+                  onChange={(event) => {
+                    setPlayoffConfirmed(event.target.value === "confirmed");
+                    setTitleCustomized(false);
+                  }}
                 >
                   {!editing.config.playoffConfirmed && (
                     <option value="conditional">If Qualified</option>

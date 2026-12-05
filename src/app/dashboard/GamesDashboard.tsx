@@ -1,3 +1,4 @@
+import { isConditionalPlayoff, playoffTitle } from "@/lib/playoffs";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppIcon } from "@/components/AppIcon";
@@ -320,7 +321,10 @@ function GameCard({
   broadcast?: DashboardBroadcast;
   current: boolean;
 }) {
+  const conditional = isConditionalPlayoff(game.config);
   const title = formatCanonicalGameTitle({
+    playoffRound: game.config.playoffRound,
+    playoffConfirmed: game.config.playoffConfirmed,
     structured: Boolean(game.seasonId),
     legacyTitle: game.config.eventName,
     homeName: game.config.homeName,
@@ -350,29 +354,31 @@ function GameCard({
     event: game.eventId ?? "standalone",
     game: game.id,
   });
-  const label = completed
-    ? game.completionResult?.outcome === "no_result"
-      ? "Completed"
-      : "Final"
-    : closed
-      ? "Closed · no final result"
-      : broadcast?.status === "live"
-        ? "YouTube · reported live"
-        : broadcast?.status === "preparing"
-          ? "YouTube · starting"
-          : broadcast?.status === "stopping"
-            ? "YouTube · stopping"
-            : broadcast?.status === "failed"
-              ? "Broadcast needs attention"
-              : !game.opponentId
-                ? "Opponent needed"
-                : !game.scheduledStart
-                  ? "Schedule needed"
-                  : current
-                    ? "Current game"
-                    : Date.parse(game.scheduledStart) < Date.now()
-                      ? "Awaiting result"
-                      : "Scheduled";
+  const label = conditional
+    ? "If Qualified"
+    : completed
+      ? game.completionResult?.outcome === "no_result"
+        ? "Completed"
+        : "Final"
+      : closed
+        ? "Closed · no final result"
+        : broadcast?.status === "live"
+          ? "YouTube · reported live"
+          : broadcast?.status === "preparing"
+            ? "YouTube · starting"
+            : broadcast?.status === "stopping"
+              ? "YouTube · stopping"
+              : broadcast?.status === "failed"
+                ? "Broadcast needs attention"
+                : !game.opponentId
+                  ? "Opponent needed"
+                  : !game.scheduledStart
+                    ? "Schedule needed"
+                    : current
+                      ? "Current game"
+                      : Date.parse(game.scheduledStart) < Date.now()
+                        ? "Awaiting result"
+                        : "Scheduled";
   const team = (side: "home" | "away") => {
     const name = game.config[`${side}Name`];
     return (
@@ -410,7 +416,11 @@ function GameCard({
               href={eventHref}
               prefetch={false}
             >
-              {eventLabel} <span aria-hidden="true">↗</span>
+              {eventLabel}
+              {game.config.playoffRound && !conditional
+                ? ` · ${game.config.playoffRound}`
+                : ""}{" "}
+              <span aria-hidden="true">↗</span>
             </Link>
           ) : (
             <span className="dashboard-event-link">{eventLabel}</span>
@@ -439,38 +449,51 @@ function GameCard({
             </p>
           )}
       </div>
-      <div className="dashboard-matchup">
-        {team("home")}
-        {totals ? (
-          <div className="dashboard-score">
-            <b
-              aria-label={`${game.config.homeName} final score: ${totals.home}`}
-            >
-              {totals.home}
-            </b>
-            <span aria-hidden="true">:</span>
-            <b
-              aria-label={`${game.config.awayName} final score: ${totals.away}`}
-            >
-              {totals.away}
-            </b>
-          </div>
-        ) : (
-          <span className="dashboard-versus">vs</span>
-        )}
-        {team("away")}
-        {completed && game.completionResult?.label && (
-          <p className="dashboard-outcome">
-            {game.completionResult.outcome === "home_win"
-              ? `${game.config.homeName} won`
-              : game.completionResult.outcome === "away_win"
-                ? `${game.config.awayName} won`
-                : game.completionResult.label}
-          </p>
-        )}
-      </div>
+      {conditional ? (
+        <div className="dashboard-matchup">
+          <strong>{playoffTitle(game.config)}</strong>
+        </div>
+      ) : (
+        <div className="dashboard-matchup">
+          {team("home")}
+          {totals ? (
+            <div className="dashboard-score">
+              <b
+                aria-label={`${game.config.homeName} final score: ${totals.home}`}
+              >
+                {totals.home}
+              </b>
+              <span aria-hidden="true">:</span>
+              <b
+                aria-label={`${game.config.awayName} final score: ${totals.away}`}
+              >
+                {totals.away}
+              </b>
+            </div>
+          ) : (
+            <span className="dashboard-versus">vs</span>
+          )}
+          {team("away")}
+          {completed && game.completionResult?.label && (
+            <p className="dashboard-outcome">
+              {game.completionResult.outcome === "home_win"
+                ? `${game.config.homeName} won`
+                : game.completionResult.outcome === "away_win"
+                  ? `${game.config.awayName} won`
+                  : game.completionResult.label}
+            </p>
+          )}
+        </div>
+      )}
       <div className="dashboard-actions">
-        {!completed &&
+        {conditional &&
+          ["owner", "team_admin", "game_operator"].includes(role) && (
+            <Link className="btn-secondary" href={`/games/${game.id}/edit`}>
+              Edit playoff game
+            </Link>
+          )}
+        {!conditional &&
+          !completed &&
           (closed || role === "viewer" ? (
             <Link className="btn-secondary" href={`/games/${game.id}`}>
               View game
@@ -485,41 +508,43 @@ function GameCard({
               opponentTbd={!game.opponentId}
             />
           ))}
-        <div className="dashboard-media-actions">
-          <Link
-            className="dashboard-shot-tracker-link"
-            href={`/shot-tracker?${shotTrackerQuery}#charting`}
-            prefetch={false}
-            aria-label={`ShotTracker: ${title}`}
-          >
-            <ShotTrackerIcon size={20} />
-            ShotTracker
-          </Link>
-          {watchUrl &&
-            (completed ||
-              (!closed &&
-                (broadcast?.status === "live" ||
-                  game.scheduledYouTubeStatus === "ready"))) && (
-              <a
-                className="dashboard-youtube-link"
-                href={watchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={
-                  completed
-                    ? undefined
-                    : "Watch on YouTube (opens in a new tab)"
-                }
-              >
-                <svg aria-hidden="true" viewBox="0 0 24 18">
-                  <rect width="24" height="18" rx="5" fill="#ff0033" />
-                  <path d="m10 5 7 4-7 4Z" fill="white" />
-                </svg>
-                {completed ? "Replay" : "Watch"}
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            )}
-        </div>
+        {!conditional && (
+          <div className="dashboard-media-actions">
+            <Link
+              className="dashboard-shot-tracker-link"
+              href={`/shot-tracker?${shotTrackerQuery}#charting`}
+              prefetch={false}
+              aria-label={`ShotTracker: ${title}`}
+            >
+              <ShotTrackerIcon size={20} />
+              ShotTracker
+            </Link>
+            {watchUrl &&
+              (completed ||
+                (!closed &&
+                  (broadcast?.status === "live" ||
+                    game.scheduledYouTubeStatus === "ready"))) && (
+                <a
+                  className="dashboard-youtube-link"
+                  href={watchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={
+                    completed
+                      ? undefined
+                      : "Watch on YouTube (opens in a new tab)"
+                  }
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 18">
+                    <rect width="24" height="18" rx="5" fill="#ff0033" />
+                    <path d="m10 5 7 4-7 4Z" fill="white" />
+                  </svg>
+                  {completed ? "Replay" : "Watch"}
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              )}
+          </div>
+        )}
         {administrator && (
           <GameActionsMenu>
             {!closed && (

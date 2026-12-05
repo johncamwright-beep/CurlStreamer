@@ -282,6 +282,7 @@ function PublicGameRow({ g }: { g: PublicGame }) {
         <p className="truncate">
           {g.event || "Single game"}
           {g.number ? ` · Game ${g.number}` : ""}
+          {g.playoffRound && g.playoffConfirmed ? ` · ${g.playoffRound}` : ""}
         </p>
         <time
           className="text-sm"

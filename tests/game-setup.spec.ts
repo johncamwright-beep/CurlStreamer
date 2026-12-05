@@ -5,7 +5,11 @@ test.skip(
 );
 function reservedFixtureIds(info: import("@playwright/test").TestInfo) {
   const suffix = info.project.name === "mobile" ? "15" : "13";
-  const kind = info.title.includes("reserved public") ? "1" : "2";
+  const kind = info.title.includes("conditional playoff")
+    ? "3"
+    : info.title.includes("reserved public")
+      ? "1"
+      : "2";
   return {
     gameId: `66666666-6666-4666-8666-000000000${suffix}${kind}`,
     seasonId: `33333333-3333-4333-8333-000000000${suffix}${kind}`,
@@ -13,7 +17,9 @@ function reservedFixtureIds(info: import("@playwright/test").TestInfo) {
   };
 }
 test.beforeEach(async ({ page, request }, info) => {
-  const reserved = /reserved (public|unlisted)/.test(info.title);
+  const reserved = /reserved (public|unlisted)|conditional playoff/.test(
+    info.title,
+  );
   if (reserved) {
     const response = await request.post(
       "http://127.0.0.1:3101/__dashboard-completion-fixture",
@@ -22,16 +28,31 @@ test.beforeEach(async ({ page, request }, info) => {
           ...reservedFixtureIds(info),
           days: 2,
           seasonStatus: "draft",
+          ...(info.title.includes("conditional playoff")
+            ? { opponentId: null }
+            : {}),
           config: {
             awayName: "Team Wright",
             youtubeEnabled: true,
             youtubeVisibility: info.title.includes("reserved public")
               ? "public"
               : "unlisted",
+            ...(info.title.includes("conditional playoff")
+              ? {
+                  homeName: "If Qualified",
+                  awayName: "Opponent TBD",
+                  playoffRound: "Final",
+                  playoffConfirmed: false,
+                  youtubeEnabled: false,
+                }
+              : {}),
           },
-          youtubeScheduledStatus: "ready",
-          youtubeScheduledWatchUrl:
-            "https://www.youtube.com/watch?v=abcdefghijk",
+          youtubeScheduledStatus: info.title.includes("conditional playoff")
+            ? "none"
+            : "ready",
+          youtubeScheduledWatchUrl: info.title.includes("conditional playoff")
+            ? null
+            : "https://www.youtube.com/watch?v=abcdefghijk",
         },
       },
     );
@@ -47,7 +68,7 @@ test.beforeEach(async ({ page, request }, info) => {
   await page.waitForURL(`**${target}`);
 });
 test.afterEach(async ({ request }, info) => {
-  if (/reserved (public|unlisted)/.test(info.title)) {
+  if (/reserved (public|unlisted)|conditional playoff/.test(info.title)) {
     const response = await request.delete(
       "http://127.0.0.1:3101/__dashboard-completion-fixture",
       { data: { seasonId: reservedFixtureIds(info).seasonId } },
@@ -838,4 +859,43 @@ test("playoff slots schedule without an opponent or YouTube", async ({
     youtubeEnabled: false,
   });
   expect(payloads[0].opponentId).toBeUndefined();
+});
+
+test("edit game conditional playoff confirms participation in the same slot", async ({
+  page,
+}, info) => {
+  await expect(
+    page.getByRole("combobox", { name: "Playoffs", exact: true }),
+  ).toHaveValue("Final");
+  await expect(page.getByLabel("Team", { exact: true })).toHaveValue(
+    "If Qualified",
+  );
+  await page
+    .getByRole("combobox", { name: "Participation", exact: true })
+    .selectOption("confirmed");
+  await expect(page.getByLabel("Team", { exact: true })).not.toHaveValue(
+    "If Qualified",
+  );
+  await page.getByRole("switch", { name: "YouTube streaming" }).check();
+  await expect(
+    page.getByLabel("YouTube title", { exact: true }),
+  ).not.toHaveValue(/If Qualified/);
+  const payloads: Record<string, any>[] = [];
+  await page.route("**/api/team-schedule", async (route) => {
+    payloads.push(route.request().postDataJSON());
+    await route.fulfill({ json: { youtube: { status: "ready" } } });
+  });
+  await page
+    .getByRole("button", { name: /^Save (changes|and retry YouTube)$/ })
+    .click();
+  await expect(page).toHaveURL(/dashboard/);
+  expect(payloads[0]).toMatchObject({
+    operation: "updateGame",
+    gameId: reservedFixtureIds(info).gameId,
+    config: {
+      playoffRound: "Final",
+      playoffConfirmed: true,
+      youtubeEnabled: true,
+    },
+  });
 });

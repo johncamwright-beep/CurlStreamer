@@ -39,7 +39,12 @@ export function formatCanonicalGameTitle(parts: GameTitleParts) {
   const home = normalizeTitleWhitespace(parts.homeName) || "TBD";
   const awayValue = normalizeTitleWhitespace(parts.awayName);
   const away = !awayValue || awayValue === "Opponent TBD" ? "TBD" : awayValue;
-  const event = formatEventGameLabel(parts.eventName, parts.gameNumber);
+  const event = [
+    formatEventGameLabel(parts.eventName, parts.gameNumber),
+    parts.playoffRound,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return `${home} vs ${away}${event ? ` — ${event}` : ""}`;
 }
 

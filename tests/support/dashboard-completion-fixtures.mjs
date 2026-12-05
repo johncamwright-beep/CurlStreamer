@@ -36,7 +36,7 @@ export async function dashboardFixtureResponse(request, url) {
           id: input.gameId,
           season_id: input.seasonId,
           event_id: input.eventId,
-          opponent_id: input.gameId,
+          opponent_id: input.opponentId === null ? null : input.gameId,
           game_number: 1,
           scheduled_start: new Date(
             Date.now() + input.days * 86400000,

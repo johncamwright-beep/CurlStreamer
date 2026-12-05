@@ -12,6 +12,7 @@ vi.mock("@/lib/providers/game-report-email", async (original) => ({
 }));
 
 const selection = {
+  previewRevision: "c".repeat(64),
   eventId: "standalone",
   gameId: "8953da99-ad32-4016-a00e-d030878822aa",
 };
@@ -33,6 +34,13 @@ it("rejects a foreign origin and client-supplied recipients before sending", asy
   );
   expect(
     (await POST(request({ ...selection, to: ["visitor@example.org"] }))).status,
+  ).toBe(400);
+  expect(
+    (
+      await POST(
+        request({ eventId: selection.eventId, gameId: selection.gameId }),
+      )
+    ).status,
   ).toBe(400);
   expect(requireCoachAccount).not.toHaveBeenCalled();
   expect(sendGameReports).not.toHaveBeenCalled();

@@ -101,7 +101,7 @@ export default function LocalFlagCapture({
         selectedAt: start?.selectedAt ?? now,
         capturedAt: start?.capturedAt ?? now,
         timingEstimated: true,
-        ...(audience === "team" && { shotContext }),
+        shotContext,
       },
       shotId: null,
       ...(audience === "player" ? { playerId: defaultPlayerId } : {}),

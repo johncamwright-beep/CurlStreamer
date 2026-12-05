@@ -24,6 +24,7 @@ export const standaloneReviewSchema = z.object({
   note: z.string().max(4000),
   selectedAt: z.iso.datetime(),
   shotContext: standaloneShotContextSchema.optional(),
+  linkedShotId: z.uuid().optional(),
   videoReview: videoReviewSchema.optional(),
 });
 export type StandaloneReview = z.infer<typeof standaloneReviewSchema>;

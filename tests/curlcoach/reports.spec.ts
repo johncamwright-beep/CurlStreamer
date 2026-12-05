@@ -180,6 +180,77 @@ test("player generation continues automatically, exposes a partial failure and r
   ).toHaveCount(0);
 });
 
+test("game reports preview team and player attachments and send only after recipient review", async ({
+  page,
+}) => {
+  const game = {
+    id: "game-one",
+    eventId: "standalone",
+    label: "Game 2 · vs Team Radia",
+  };
+  const reports = ["team", "Alex"].map((key) => ({
+    key,
+    title: key === "team" ? "Team game report" : key,
+    filename: key + ".pdf",
+    layout: {
+      title: key === "team" ? "Team game report" : key,
+      subtitle: game.label,
+      header: "GAME PERFORMANCE REPORT",
+      documentTitle: key,
+      compact: true,
+      cards: [],
+      blocks: [
+        { kind: "text", value: "Charted shot details", size: 10, muted: false },
+      ],
+    },
+  }));
+  const sent: unknown[] = [];
+  await page.route("**/api/curlcoach/report-events*", (route) =>
+    route.fulfill({ json: { events: [] } }),
+  );
+  await page.route("**/api/curlcoach/game-reports*", (route) =>
+    route.fulfill({
+      json: new URL(route.request().url()).search
+        ? {
+            reports,
+            previewRevision: "a".repeat(64),
+            recipients: [
+              { key: "Alex", name: "Alex", to: "alex@example.org", cc: [] },
+            ],
+          }
+        : { games: [game] },
+    }),
+  );
+  await page.route("**/api/curlcoach/game-report-email", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({
+      json: { results: [{ name: "Alex", status: "accepted" }] },
+    });
+  });
+  await page.route("**/game-library-fixture", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<div id="root"></div><script>' + libraryJs + "</script>",
+    }),
+  );
+  await page.goto("/game-library-fixture");
+  await page.getByRole("button", { name: "Game reports", exact: true }).click();
+  await expect(
+    page.getByRole("article", { name: "Team game report" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Alex", exact: true }).click();
+  await expect(page.getByRole("article", { name: "Alex" })).toBeVisible();
+  await page.getByRole("button", { name: "Review email" }).click();
+  await expect(page.getByRole("dialog")).toContainText("alex@example.org");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Review email" }).click();
+  await page.getByRole("button", { name: "Send game reports" }).click();
+  await expect(page.getByRole("status")).toContainText("Alex · Sent");
+  expect(sent).toEqual([
+    { gameId: game.id, eventId: game.eventId, previewRevision: "a".repeat(64) },
+  ]);
+});
 test.beforeAll(async () => {
   execFileSync(process.execPath, [
     "node_modules/tailwindcss/lib/cli.js",
@@ -214,7 +285,7 @@ test.beforeAll(async () => {
     stdin: {
       loader: "tsx",
       resolveDir: process.cwd(),
-      contents: `import React from 'react';import{createRoot}from'react-dom/client';import Library from './src/app/curlcoach/EventReportLibrary';createRoot(document.getElementById('root')).render(<Library/>);`,
+      contents: `import React from 'react';import{createRoot}from'react-dom/client';import Library from './src/app/curlcoach/ReportsLibrary';createRoot(document.getElementById('root')).render(<Library/>);`,
     },
   });
   libraryJs = library.outputFiles[0].text;

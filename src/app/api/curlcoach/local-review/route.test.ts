@@ -157,7 +157,7 @@ it("saves standalone team flags without creating attempts and rejects unknown pl
     400,
   );
   expect((await POST(req("player", "lead", { end: 4, shot: 7 }))).status).toBe(
-    400,
+    200,
   );
   expect((await POST(req("player", "intruder"))).status).toBe(400);
   expect((await POST(req("player", "lead"))).status).toBe(200);

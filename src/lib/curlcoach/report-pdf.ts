@@ -459,6 +459,11 @@ export async function renderReportPDF(layout: ReportLayout) {
           true,
         );
         text(flag.type, 9, false, muted);
+        if (flag.metrics?.length)
+          text(
+            flag.metrics.map((m) => m.label + ": " + m.value).join("  ·  "),
+            9,
+          );
         if (flag.note) text(flag.note);
         if (flag.url) {
           ensure(8);

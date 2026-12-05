@@ -49,10 +49,12 @@ function render(
   );
 }
 describe("dashboard role controls", () => {
-  it("offers game report email beside ShotTracker only with coaching access", () => {
-    expect(render("owner")).not.toContain("Email game reports for ");
+  it("offers a game report preview beside ShotTracker only with coaching access", () => {
+    expect(render("owner")).not.toContain("Preview game reports for ");
     const page = render("owner", [game], [], true);
-    expect(page).toMatch(/ShotTracker<\/a>.*?Email game reports for /);
+    expect(page).toMatch(/ShotTracker<\/a>.*?Preview game reports for /);
+    expect(page).toContain("/shot-tracker/reports?gameId=one");
+    expect(page).not.toContain("Email reports");
   });
   it.each(["owner", "team_admin"] as const)(
     "offers completed Edit game to %s in its action menu",

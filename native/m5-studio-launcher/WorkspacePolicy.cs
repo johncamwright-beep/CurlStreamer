@@ -201,7 +201,7 @@ internal static class WorkspacePolicy
             !url.IsDefaultPort || url.UserInfo.Length != 0) return false;
         return url.Host == "studio.youtube.com" ||
             (url.Host == "www.youtube.com" && url.AbsolutePath == "/watch" &&
-             Regex.IsMatch(url.Query, @"^\?v=[A-Za-z0-9_-]{11}$") && url.Fragment.Length == 0);
+             Regex.IsMatch(url.Query, @"^\?v=[A-Za-z0-9_-]{11}(?:&t=[0-9]{1,6}s)?$") && url.Fragment.Length == 0);
     }
     internal static string Game(string value, string origin)
     {

@@ -33,7 +33,7 @@ vi.mock("@/lib/curlcoach/report-pdf", () => ({
     output: () => Buffer.from(layout.title),
   }),
 }));
-import { sendGameReports } from "./game-report-email";
+import { previewGameReports, sendGameReports } from "./game-report-email";
 const account = {
   organizationId: "team",
   userId: "coach",
@@ -67,6 +67,10 @@ function fixture() {
   ]);
   return { event, selection: { gameId: game.id, eventId: event.id } };
 }
+async function confirmed(selection: ReturnType<typeof fixture>["selection"]) {
+  const { previewRevision } = await previewGameReports(account, selection);
+  return sendGameReports(account, { ...selection, previewRevision });
+}
 beforeEach(() => {
   vi.clearAllMocks();
   m.rpc.mockImplementation(async (_rpc, args) => ({
@@ -76,7 +80,7 @@ beforeEach(() => {
 });
 it("submits separate personal PDFs using the saved contact or parent and never accepts a client address", async () => {
   const { selection } = fixture();
-  const response = await sendGameReports(account, selection);
+  const response = await confirmed(selection);
   expect(response.results).toEqual(
     expect.arrayContaining([
       { name: "Alex", status: "accepted" },
@@ -93,6 +97,22 @@ it("submits separate personal PDFs using the saved contact or parent and never a
   expect(mail.extraPDF.pdf.toString()).toBe("Team game report");
   expect(mail.cc).not.toContain("parent@example.org");
 });
+it("previews the PDFs without delivery, and requires another preview when recipients change", async () => {
+  const { selection } = fixture();
+  const { reports, previewRevision } = await previewGameReports(
+    account,
+    selection,
+  );
+  expect(reports.map((r) => r.title)).toContain("Team game report");
+  expect(m.rpc).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+  m.contacts.mockResolvedValue([]);
+  await expect(
+    sendGameReports(account, { ...selection, previewRevision }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(m.send).not.toHaveBeenCalled();
+  expect(m.rpc).not.toHaveBeenCalled();
+});
 it("skips a mismatched contact and never retries an uncertain delivery", async () => {
   const { selection } = fixture();
   m.contacts.mockResolvedValue([
@@ -104,7 +124,7 @@ it("skips a mismatched contact and never retries an uncertain delivery", async (
     { player_id: "second", player_name: "Pat", email: "pat@example.org" },
   ]);
   m.rpc.mockResolvedValue({ data: "unknown" });
-  expect((await sendGameReports(account, selection)).results).toEqual(
+  expect((await confirmed(selection)).results).toEqual(
     expect.arrayContaining([
       { name: "Alex", status: "missing_contact" },
       { name: "Pat", status: "unknown" },
@@ -115,7 +135,7 @@ it("skips a mismatched contact and never retries an uncertain delivery", async (
 it("rejects a game outside the selected organization before reading contacts or sending", async () => {
   const { selection, event } = fixture();
   event.organizationId = "other";
-  await expect(sendGameReports(account, selection)).rejects.toMatchObject({
+  await expect(confirmed(selection)).rejects.toMatchObject({
     status: 404,
   });
   expect(m.contacts).not.toHaveBeenCalled();

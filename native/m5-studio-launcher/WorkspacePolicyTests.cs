@@ -187,6 +187,9 @@ internal static class WorkspacePolicyTests
         Assert(!WorkspacePolicy.YouTubeFailure("secret-token").Contains("secret-token"));
         Assert(WorkspacePolicy.RestartYouTube("stopped", "stopped"));
         Assert(WorkspacePolicy.ExternalYouTube("https://www.youtube.com/watch?v=abcdefgh_-1"));
+        Assert(WorkspacePolicy.ExternalYouTube("https://www.youtube.com/watch?v=abcdefgh_-1&t=1234s"));
+        Assert(!WorkspacePolicy.ExternalYouTube("https://www.youtube.com/watch?v=abcdefgh_-1&t=42s&next=elsewhere"));
+        Assert(!WorkspacePolicy.ExternalYouTube("https://www.youtube.com/watch?v=abcdefgh_-1&t=invalid"));
         Assert(WorkspacePolicy.ExternalYouTube("https://studio.youtube.com/channel/example"));
         foreach (var value in new[] { "http://www.youtube.com/watch?v=abcdefgh_-1", "https://www.youtube.com.attacker/watch?v=abcdefgh_-1", "https://user@www.youtube.com/watch?v=abcdefgh_-1", "https://www.youtube.com:444/watch?v=abcdefgh_-1", "https://www.youtube.com/watch?v=short", "https://www.youtube.com/redirect?v=abcdefgh_-1", "https://www.youtube.com/watch?v=abcdefgh_-1&redirect=x" }) Assert(!WorkspacePolicy.ExternalYouTube(value));
         Assert(WorkspacePolicy.RestartYouTube("failed", "idle"));

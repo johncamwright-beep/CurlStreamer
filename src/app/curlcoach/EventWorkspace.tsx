@@ -66,7 +66,7 @@ import {
   rememberAnalysisSelection,
   type AnalysisSelection,
 } from "@/lib/curlcoach/analysis-selection";
-import EventReportLibrary from "./EventReportLibrary";
+import ReportsLibrary from "./ReportsLibrary";
 import { MetricsOptions } from "./EnhancedMetrics";
 import ScoringWakeLock from "./ScoringWakeLock";
 import EntryOverlay from "./EntryOverlay";
@@ -577,6 +577,7 @@ function WorkspaceContent({
       });
     return () => controller.abort();
   }, [open, statistics, hasData, seasonReady, selectedSeason, source]);
+  const loadFlagMetrics = view === "Analysis" && analysisTab === "flagged";
   const refresh = useCallback(
     async (signal?: AbortSignal, resetStatistics = true) => {
       const sequence = ++refreshSequence.current;
@@ -584,7 +585,7 @@ function WorkspaceContent({
       setError("");
       try {
         const response = await fetch(
-          `/api/curlcoach/workspace?source=${source}${eventId ? `&eventId=${encodeURIComponent(eventId)}` : ""}`,
+          `/api/curlcoach/workspace?source=${source}${loadFlagMetrics ? "&includeDifficulty=true" : ""}${eventId ? `&eventId=${encodeURIComponent(eventId)}` : ""}`,
           { cache: "no-store", signal },
         );
         const result = await response.json();
@@ -643,7 +644,13 @@ function WorkspaceContent({
           setBusy(false);
       }
     },
-    [source, eventId, accountScope?.actorId, accountScope?.organizationId],
+    [
+      source,
+      eventId,
+      loadFlagMetrics,
+      accountScope?.actorId,
+      accountScope?.organizationId,
+    ],
   );
   useEffect(() => {
     if (!open || !selectionReady) return;
@@ -1331,7 +1338,7 @@ function WorkspaceContent({
         {open && (visitedReports || view === "Event reports") && (
           <div hidden={view !== "Event reports"}>
             {mode === "streamer" ? (
-              <EventReportLibrary
+              <ReportsLibrary
                 key={accountScope?.organizationId + ":" + accountScope?.actorId}
                 active={view === "Event reports"}
                 initialEventId={eventId || initialEventId}
@@ -1462,6 +1469,7 @@ function WorkspaceContent({
                       >
                         <FlaggedShots
                           shots={selected}
+                          allShots={all}
                           games={analysisGames}
                           players={analysisPlayers}
                           playerId={player}

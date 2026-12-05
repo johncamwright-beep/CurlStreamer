@@ -1,7 +1,12 @@
 import type { EnhancedDocument } from "@/lib/providers/shot-tracker-enhanced";
 import { difficultyIdentity } from "./difficulty";
 import { standardConflicts, supplementSchema } from "./enhanced-catalog";
-import { difficultyEventShots, type CoachEvent } from "./event";
+import {
+  difficultyEventShots,
+  difficultyGameShots,
+  type CoachEvent,
+  type CoachGame,
+} from "./event";
 import { currentShots, type State } from "./model";
 
 export type AnalysisAssessment =
@@ -165,9 +170,11 @@ export function analysisRecords(
 }
 
 export function analysisEventShots(event: CoachEvent): AnalysisShot[] {
-  const games = new Map(event.games.map((game) => [game.id, game]));
-  return difficultyEventShots(event).map((shot) => {
-    const game = games.get(shot.gameId)!;
+  return event.games.flatMap(analysisGameShots);
+}
+
+export function analysisGameShots(game: CoachGame): AnalysisShot[] {
+  return difficultyGameShots(game).map((shot) => {
     const saved = game.analysisRecords?.find((r) => r.shotId === shot.id);
     const record =
       saved?.identity === difficultyIdentity(shot) ? saved : undefined;
@@ -177,6 +184,7 @@ export function analysisEventShots(event: CoachEvent): AnalysisShot[] {
     // Do not serialize record metadata into the shot or expose arbitrary supplement values.
     return {
       ...shot,
+      gameId: game.id,
       shotSubtype: fields.shotSubtype,
       intendedWeight: fields.intendedWeight,
       observedDestination: fields.observedDestination,

@@ -19,7 +19,7 @@ export async function loadStandaloneReviews(
   let query = admin
     .from("shot_tracker_standalone_reviews")
     .select(
-      "request_id,game_id,audience,player_id,player_name,note,selected_at,end_number,shot_number,flag_details",
+      "request_id,game_id,audience,player_id,player_name,note,selected_at,end_number,shot_number,flag_details,shot_tracker_review_shot_links(shot_id)",
     )
     .eq("organization_id", account.organizationId)
     .eq("actor_user_id", account.userId)
@@ -32,6 +32,9 @@ export async function loadStandaloneReviews(
     .array(
       z.object({
         flag_details: flagDetailsSchema.nullish(),
+        shot_tracker_review_shot_links: z
+          .object({ shot_id: z.uuid() })
+          .nullish(),
         request_id: z.uuid(),
         game_id: z.uuid(),
         audience: z.enum(["player", "team"]),
@@ -78,6 +81,7 @@ export async function loadStandaloneReviews(
     (result[row.game_id] ??= []).push(
       standaloneReviewSchema.parse({
         id: row.request_id,
+        linkedShotId: row.shot_tracker_review_shot_links?.shot_id,
         audience: row.audience,
         flagDetails: row.flag_details ?? undefined,
         playerId: row.player_id,

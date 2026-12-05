@@ -1,3 +1,5 @@
+import { linkedFlagShot, flagShotMetrics } from "./flag-shot-metrics";
+import { rockNumber } from "./lineup";
 import { expect, it } from "vitest";
 import type { EnhancedDocument } from "@/lib/providers/shot-tracker-enhanced";
 import {
@@ -72,6 +74,55 @@ function fixture() {
   return { event, game, value, doc, project, change };
 }
 
+it("resolves flags only to a unique team rock or explicit shot in the correct game and audience", () => {
+  const f = fixture();
+  const shots = f.project();
+  const shot = shots.find((s) => s.id === f.doc.shotId)!;
+  const review = {
+    id: crypto.randomUUID(),
+    audience: "player" as const,
+    playerId: shot.playerId,
+    playerName: "Alex",
+    note: "",
+    selectedAt: new Date().toISOString(),
+    shotContext: { end: shot.end, shot: rockNumber(shot) },
+  };
+  expect(linkedFlagShot(f.game.id, review, shots)?.id).toBe(shot.id);
+  expect(
+    linkedFlagShot(f.game.id, review, [shot, { ...shot, id: "other" }]),
+  ).toBeUndefined();
+  expect(
+    linkedFlagShot(f.game.id, { ...review, playerId: "someone else" }, shots),
+  ).toBeUndefined();
+  expect(
+    linkedFlagShot(f.game.id, { ...review, shotContext: undefined }, shots),
+  ).toBeUndefined();
+  expect(
+    linkedFlagShot(
+      "different game",
+      { ...review, linkedShotId: shot.id },
+      shots,
+    ),
+  ).toBeUndefined();
+  expect(
+    flagShotMetrics({
+      ...shot,
+      line: "Wide",
+      technical: "Fishtail",
+      additionalTechnical: ["Fishtail", "Understep"],
+    }),
+  ).toEqual(
+    expect.arrayContaining([
+      { label: "Shot", value: "Draw" },
+      { label: "Called weight", value: "T-Line" },
+      { label: "Execution", value: "Partial" },
+      { label: "Grade", value: "0/5" },
+      { label: "Handle / target", value: "Clockwise · CW C" },
+      { label: "Line", value: "Wide" },
+      { label: "Technical", value: "Fishtail, Understep" },
+    ]),
+  );
+});
 it("projects only the allowlist from the latest supplement revision, independent of input order", () => {
   const f = fixture();
   const older = structuredClone(f.doc);

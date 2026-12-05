@@ -24,7 +24,6 @@ import { DashboardRefresh } from "@/components/DashboardRefresh";
 import { YouTubeThumbnailUpdate } from "@/components/YouTubeThumbnailUpdate";
 import { ShotTrackerIcon } from "@/app/curlcoach/ShotTrackerBrand";
 import { DashboardFilters, DashboardSeasonSelect } from "./DashboardFilters";
-import { GameReportEmail } from "./GameReportEmail";
 import { GameActionsMenu } from "./GameActionsMenu";
 import {
   dashboardHref,
@@ -526,11 +525,17 @@ function GameCard({
               </a>
             )}
           {emailGameReports && (
-            <GameReportEmail
-              gameId={game.id}
-              eventId={game.eventId ?? "standalone"}
-              title={title}
-            />
+            <Link
+              className="dashboard-email-reports"
+              prefetch={false}
+              aria-label={"Preview game reports for " + title}
+              href={{
+                pathname: "/shot-tracker/reports",
+                query: { gameId: game.id },
+              }}
+            >
+              Preview reports
+            </Link>
           )}
         </div>
         {administrator && (

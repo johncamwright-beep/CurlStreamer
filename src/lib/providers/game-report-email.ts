@@ -16,6 +16,9 @@ export const gameEmailSelection = z.strictObject({
   gameId: z.uuid(),
   eventId: z.union([z.uuid(), z.literal("standalone")]),
 });
+export const confirmedGameEmail = gameEmailSelection.extend({
+  previewRevision: z.string().regex(/^[0-9a-f]{64}$/),
+});
 export class GameEmailError extends Error {
   constructor(
     message: string,
@@ -41,12 +44,10 @@ function flagLinks(report: GameReport) {
     });
 }
 
-export async function sendGameReports(
+async function prepareGameReports(
   account: CoachAccount,
   selection: z.infer<typeof gameEmailSelection>,
 ) {
-  if (!reportMailConfig().success)
-    throw new GameEmailError("Report email is unavailable.", 503);
   const { gameId, eventId } = selection;
   const { event } = await loadProductionStreamerEvent(
     eventId,
@@ -80,25 +81,72 @@ export async function sendGameReports(
       "Chart a shot or save a flag for this game first.",
       409,
     );
+  const recipients = bundle.players.map((player) => {
+    const contact = contacts.find(
+      (c) => c.player_id === player.key && c.player_name === player.title,
+    );
+    const to = contact?.email || contact?.parent_email || null;
+    const cc =
+      contact?.parent_email &&
+      contact.parent_email.toLowerCase() !== to?.toLowerCase()
+        ? [contact.parent_email]
+        : [];
+    return { key: player.key, name: player.title, to, cc };
+  });
+  const reports = [bundle.team, ...bundle.players].map(
+    ({ key, title, layout, filename }) => ({
+      key,
+      title,
+      layout,
+      filename,
+    }),
+  );
+  const previewRevision = createHash("sha256")
+    .update(
+      JSON.stringify([account.organizationId, gameId, reports, recipients]),
+    )
+    .digest("hex");
+  return {
+    bundle,
+    eventName: event.name,
+    preview: { reports, recipients, previewRevision },
+  };
+}
+
+export async function previewGameReports(
+  account: CoachAccount,
+  selection: z.infer<typeof gameEmailSelection>,
+) {
+  return (await prepareGameReports(account, selection)).preview;
+}
+
+export async function sendGameReports(
+  account: CoachAccount,
+  selection: z.infer<typeof confirmedGameEmail>,
+) {
+  const { gameId } = selection;
+  const { bundle, eventName, preview } = await prepareGameReports(
+    account,
+    selection,
+  );
+  if (preview.previewRevision !== selection.previewRevision)
+    throw new GameEmailError(
+      "Game data or recipients changed. Reload the preview before emailing.",
+      409,
+    );
+  if (!reportMailConfig().success)
+    throw new GameEmailError("Report email is unavailable.", 503);
   const db = createAdminSupabaseClient();
   const teamPDF = Buffer.from(
     (await renderReportPDF(bundle.team.layout)).output("arraybuffer"),
   );
   const results: { name: string; status: string }[] = [];
-  for (const player of bundle.players) {
-    const contact = contacts.find(
-      (c) => c.player_id === player.key && c.player_name === player.title,
-    );
-    const to = contact?.email || contact?.parent_email;
+  for (const [index, player] of bundle.players.entries()) {
+    const { to, cc } = preview.recipients[index];
     if (!to) {
       results.push({ name: player.title, status: "missing_contact" });
       continue;
     }
-    const cc =
-      contact?.parent_email &&
-      contact.parent_email.toLowerCase() !== to.toLowerCase()
-        ? [contact.parent_email]
-        : [];
     const docs = [player, bundle.team];
     const key = createHash("sha256")
       .update(
@@ -139,7 +187,7 @@ export async function sendGameReports(
           to: [to],
           cc,
           title: player.title,
-          eventName: event.name,
+          eventName,
           subject: (bundle.matchup + " · Game reports")
             .replace(/[\r\n\u0000]/g, " ")
             .slice(0, 200),

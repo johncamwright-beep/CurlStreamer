@@ -24,6 +24,8 @@ import {
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { loadProductionStreamerEvent } from "./curlcoach-production-streamer";
 import { loadCoachStates } from "./curlcoach-store";
+import { loadStandaloneReviews } from "./standalone-reviews";
+import { gameReportIndex } from "@/lib/curlcoach/game-report";
 import {
   generateShotTrackerNarrative,
   reportAIConfig,
@@ -53,13 +55,22 @@ export async function loadReportEvent(
     ...event.games,
     ...(event.performanceHistory ?? []).flatMap((past) => past.games),
   ];
-  const states = await loadCoachStates(
-    account.organizationId,
-    account.userId,
-    games.map((game) => game.state),
-  );
+  const [states, flags] = await Promise.all([
+    loadCoachStates(
+      account.organizationId,
+      account.userId,
+      games.map((game) => game.state),
+    ),
+    summaryOnly
+      ? loadStandaloneReviews(
+          account,
+          event.games.map((g) => g.id),
+        )
+      : null,
+  ]);
   games.forEach((game, index) => {
     game.state = states[index];
+    if (flags) game.standaloneReviews = flags[game.id];
   });
   if (!summaryOnly)
     await loadEventDifficulty({ ...event, games }, account.userId, false, true);
@@ -201,9 +212,11 @@ async function reportView(
   return {
     eligible: !reason,
     reason,
+    games: gameReportIndex(event.games),
     players: reportPlayers(event).map((p, i) => ({
       key: `player-${i + 1}`,
       name: p.name,
+      playerId: p.id,
     })),
     entries: rows.map((r) => {
       const policy = reportPolicy(r.audience);
@@ -365,13 +378,18 @@ export async function listReportEvents(account: CoachAccount) {
     .parse(events.value);
   const schedule = z
     .array(
-      z.object({ event_id: z.string().nullable(), game_status: z.string() }),
+      z.object({
+        id: z.uuid(),
+        event_id: z.string().nullable(),
+        game_status: z.string(),
+      }),
     )
     .parse(games.value);
   const results: {
     id: string;
     name: string;
     date: string | null;
+    gameIds: string[];
     complete: boolean;
     saved: number;
     started: boolean;
@@ -400,6 +418,7 @@ export async function listReportEvents(account: CoachAccount) {
         results.push({
           id: e.id,
           name: e.name,
+          gameIds: eventGames.map((g) => g.id),
           date: e.start_date ?? null,
           complete:
             eventGames.length > 0 &&
@@ -420,6 +439,21 @@ export async function listReportEvents(account: CoachAccount) {
       }
     }),
   );
+  const singles = schedule.filter(
+    (g) => !g.event_id && g.game_status !== "deleted",
+  );
+  if (singles.length)
+    results.push({
+      id: "standalone",
+      name: "Single games",
+      date: null,
+      complete: false,
+      saved: 0,
+      started: false,
+      processing: false,
+      players: [],
+      gameIds: singles.map((g) => g.id),
+    });
   return results.sort(
     (a, b) =>
       (b.date ?? "").localeCompare(a.date ?? "") ||

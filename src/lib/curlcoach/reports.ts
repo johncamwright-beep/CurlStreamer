@@ -125,7 +125,8 @@ export type ReportPacket = {
   reports: SavedReport[];
 };
 export type ReportStatus = {
-  players?: { key: string; name: string }[];
+  games?: import("./game-report").GameReportItem[];
+  players?: { key: string; name: string; playerId?: string }[];
   allowance: {
     seasonStart: string;
     used: number;

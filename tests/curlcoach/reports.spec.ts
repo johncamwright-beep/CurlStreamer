@@ -186,7 +186,9 @@ test("game reports preview team and player attachments and send only after recip
   const game = {
     id: "game-one",
     eventId: "standalone",
-    label: "Game 2 · vs Team Radia",
+    label: "Game 2",
+    opponent: "Team Radia",
+    players: [{ id: "Alex", name: "Alex" }],
   };
   const reports = ["team", "Alex"].map((key) => ({
     key,
@@ -206,11 +208,23 @@ test("game reports preview team and player attachments and send only after recip
   }));
   const sent: unknown[] = [];
   await page.route("**/api/curlcoach/report-events*", (route) =>
-    route.fulfill({ json: { events: [] } }),
+    route.fulfill({
+      json: {
+        events: [
+          { id: "other", name: "Another event", complete: true, saved: 3 },
+          {
+            id: "standalone",
+            name: "Single games",
+            gameIds: [game.id],
+            saved: 0,
+          },
+        ],
+      },
+    }),
   );
   await page.route("**/api/curlcoach/game-reports*", (route) =>
     route.fulfill({
-      json: new URL(route.request().url()).search
+      json: new URL(route.request().url()).searchParams.has("gameId")
         ? {
             reports,
             previewRevision: "a".repeat(64),
@@ -227,14 +241,18 @@ test("game reports preview team and player attachments and send only after recip
       json: { results: [{ name: "Alex", status: "accepted" }] },
     });
   });
-  await page.route("**/game-library-fixture", (route) =>
+  await page.route("**/game-library-fixture*", (route) =>
     route.fulfill({
       contentType: "text/html",
       body: '<div id="root"></div><script>' + libraryJs + "</script>",
     }),
   );
-  await page.goto("/game-library-fixture");
-  await page.getByRole("button", { name: "Game reports", exact: true }).click();
+  await page.goto("/game-library-fixture?gameId=" + game.id);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Available reports" })
+      .getByRole("button", { name: "Game 2", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(
     page.getByRole("article", { name: "Team game report" }),
   ).toBeVisible();
@@ -285,7 +303,7 @@ test.beforeAll(async () => {
     stdin: {
       loader: "tsx",
       resolveDir: process.cwd(),
-      contents: `import React from 'react';import{createRoot}from'react-dom/client';import Library from './src/app/curlcoach/ReportsLibrary';createRoot(document.getElementById('root')).render(<Library/>);`,
+      contents: `import React from 'react';import{createRoot}from'react-dom/client';import Library from './src/app/curlcoach/ReportsLibrary';createRoot(document.getElementById('root')).render(<Library initialGameId={new URLSearchParams(location.search).get('gameId') ?? undefined}/>);`,
     },
   });
   libraryJs = library.outputFiles[0].text;
@@ -330,6 +348,15 @@ test("event library shows saved names before analytics and generates only on req
       saved: 0,
     },
   ];
+  events.push(
+    ...Array.from({ length: 15 }, (_, i) => ({
+      id: "long-" + i,
+      name: "Canada Winter Games Qualifier Division " + i,
+      date: "2026-09-01",
+      complete: false,
+      saved: 0,
+    })),
+  );
   await page.route("**/api/curlcoach/report-events", (route) => {
     lists++;
     return route.fulfill({ json: { events } });
@@ -379,6 +406,24 @@ test("event library shows saved names before analytics and generates only on req
         eligible: true,
         reason: null,
         entries,
+        games: finished
+          ? [
+              {
+                id: "g1",
+                eventId: "finished",
+                label: "Game 1",
+                opponent: "A",
+                players: [{ id: "alex-id", name: "Alex Greenwood" }],
+              },
+              {
+                id: "g2",
+                eventId: "finished",
+                label: "Game 2",
+                opponent: "B",
+                players: [{ id: "other-id", name: "Alex West" }],
+              },
+            ]
+          : [],
         allowance: {
           seasonStart: "2026-09-01",
           used: 1,
@@ -396,13 +441,14 @@ test("event library shows saved names before analytics and generates only on req
       body:
         '<meta name="viewport" content="width=device-width, initial-scale=1"><style>' +
         css +
-        '</style><div id="root"></div><script>' +
+        readFileSync("src/app/curlcoach/coach.css", "utf8") +
+        '</style><div class="coach-workspace" id="root"></div><script>' +
         libraryJs +
         "</script>",
     }),
   );
   await page.goto("/library-fixture");
-  const tabs = page.getByRole("navigation", { name: "Event report list" });
+  const tabs = page.getByRole("navigation", { name: "Report audience" });
   await tabs.getByRole("button", { name: "Alex Greenwood" }).click();
   await expect(page.getByRole("article")).toHaveCount(0);
   release();
@@ -412,6 +458,65 @@ test("event library shows saved names before analytics and generates only on req
   await expect(
     page.getByRole("button", { name: "Email player report" }),
   ).toBeVisible();
+  const eventList = page.getByRole("navigation", { name: "Report events" });
+  if (await eventList.isVisible()) {
+    expect(
+      await eventList.getByRole("button").evaluateAll((rows) =>
+        rows.every((row, i) => {
+          const bounds = row.getBoundingClientRect();
+          const date = row.querySelector("small")!.getBoundingClientRect();
+          return (
+            date.bottom <= bounds.bottom + 1 &&
+            (i === 0 ||
+              rows[i - 1].getBoundingClientRect().bottom <= bounds.top + 1)
+          );
+        }),
+      ),
+    ).toBe(true);
+  }
+  const periods = page.getByRole("navigation", { name: "Available reports" });
+  await expect(periods.getByRole("button")).toHaveText(["Game 1", "Event"]);
+  await page.route("**/api/curlcoach/game-reports?*", (route) =>
+    route.fulfill({
+      json: {
+        reports: [
+          {
+            key: "alex-id",
+            title: "Alex Greenwood",
+            filename: "alex.pdf",
+            layout: {
+              title: "Alex Greenwood",
+              subtitle: "vs A · Game 1",
+              documentTitle: "Alex game report",
+              header: "GAME PERFORMANCE REPORT",
+              cards: [],
+              blocks: [],
+            },
+          },
+        ],
+        recipients: [],
+        previewRevision: "a".repeat(64),
+      },
+    }),
+  );
+  await periods.getByRole("button", { name: "Game 1" }).click();
+  await expect(page.getByRole("article")).toContainText("vs A · Game 1");
+  await expect(
+    page.getByRole("button", { name: "Review email", exact: true }),
+  ).toBeVisible();
+  await periods.getByRole("button", { name: "Event", exact: true }).click();
+  await expect(page.getByRole("article")).toContainText("Saved assessment.");
+  await tabs.getByRole("button", { name: "Alex West" }).click();
+  await expect(periods.getByRole("button")).toHaveText(["Game 2"]);
+  await tabs.getByRole("button", { name: "Coach report" }).click();
+  await expect(periods.getByRole("button")).toHaveText(["Event"]);
+  await tabs.getByRole("button", { name: "Team report" }).click();
+  await expect(periods.getByRole("button")).toHaveText([
+    "Game 1",
+    "Game 2",
+    "Event",
+  ]);
+  await tabs.getByRole("button", { name: "Alex Greenwood" }).click();
   await expect(page.getByLabel("Report generation progress")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Generate reports", exact: true }),
@@ -651,7 +756,7 @@ test("report navigation is read-only, generation is explicit, and PDFs contain o
     }),
   );
   await page.goto("/report-fixture");
-  const nav = page.getByRole("navigation", { name: "Event report list" });
+  const nav = page.getByRole("navigation", { name: "Report audience" });
   await nav.getByRole("button", { name: "Team report", exact: true }).click();
   expect(posts).toBe(0);
   await expect(page.getByRole("article")).toHaveCount(0);

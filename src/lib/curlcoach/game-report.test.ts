@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { sampleEvent } from "./event";
-import { gameReportBundle } from "./game-report";
+import { gameReportBundle, gameReportIndex } from "./game-report";
 import { renderReportPDF } from "./report-pdf";
 it("reports only the selected game's chart and keeps player and team flags with their timestamp and note", async () => {
   const event = sampleEvent("shorty-example"),
@@ -63,4 +63,37 @@ it("reports only the selected game's chart and keeps player and team flags with 
   expect(pdf.output()).toContain(
     "/URI (https://www.youtube.com/watch?v=abcdefghijk&t=42s)",
   );
+});
+
+it("lists only games with charting or flags and only players with material to preview", () => {
+  const game = sampleEvent("shorty-example").games[0];
+  const empty = {
+    ...game,
+    id: "empty",
+    state: { ...game.state, events: [] },
+    standaloneReviews: [],
+  };
+  const flagged = {
+    ...empty,
+    id: "flagged",
+    standaloneReviews: [
+      {
+        id: crypto.randomUUID(),
+        audience: "player" as const,
+        playerId: "sub",
+        playerName: "Cameron",
+        selectedAt: new Date().toISOString(),
+        note: "Delivery",
+      },
+    ],
+  };
+  expect(gameReportIndex([empty, flagged])).toEqual([
+    {
+      id: "flagged",
+      eventId: game.eventId,
+      label: game.label,
+      opponent: game.opponent,
+      players: [{ id: "sub", name: "Cameron" }],
+    },
+  ]);
 });

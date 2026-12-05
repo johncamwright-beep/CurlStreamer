@@ -4,6 +4,8 @@ import { labEnabled } from "@/lib/curlcoach/access";
 import { requireCoachAccount } from "@/lib/curlcoach/production-access";
 import { formatScheduledStart } from "@/lib/team-hierarchy";
 import { listTeamHierarchyGames } from "@/lib/team-hierarchy-service";
+import { loadReportEvent } from "@/lib/providers/shot-tracker-reports";
+import { gameReportIndex } from "@/lib/curlcoach/game-report";
 import {
   gameEmailSelection,
   GameEmailError,
@@ -35,6 +37,13 @@ export async function GET(request: Request) {
         { status: 403, headers },
       );
     const query = new URL(request.url).searchParams;
+    if (query.size === 1 && query.get("eventId") === "standalone") {
+      const event = await loadReportEvent(account, "standalone", true);
+      return NextResponse.json(
+        { games: gameReportIndex(event.games) },
+        { headers },
+      );
+    }
     if (query.size) {
       const parsed = gameEmailSelection.safeParse(Object.fromEntries(query));
       if (!parsed.success)

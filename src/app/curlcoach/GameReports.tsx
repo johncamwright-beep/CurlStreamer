@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ReportSheet } from "./ReportDocument";
 import type { previewGameReports } from "@/lib/providers/game-report-email";
+import type { GameReportItem } from "@/lib/curlcoach/game-report";
 type Preview = Awaited<ReturnType<typeof previewGameReports>>;
-type Game = { id: string; eventId: string; label: string };
 const endpoint = "/api/curlcoach/game-reports";
 const labels: Record<string, string> = {
   accepted: "Sent",
@@ -50,59 +50,18 @@ function useReportRead<T>(url: string) {
   };
 }
 
-export default function GameReports({
-  initialGameId,
+export default function GamePreview({
+  game,
+  reportKey,
 }: {
-  initialGameId?: string;
+  game: GameReportItem;
+  reportKey: string;
 }) {
-  const list = useReportRead<{ games: Game[] }>(endpoint);
-  const [selected, setSelected] = useState(initialGameId);
-  if (!list.data)
-    return (
-      <div role="status">
-        {list.error || "Loading games…"}{" "}
-        {list.error && (
-          <button className="btn" onClick={list.reload}>
-            Retry
-          </button>
-        )}
-      </div>
-    );
-  const games = list.data.games;
-  if (!games.length) return <p>No games scheduled.</p>;
-  const game = selected ? games.find((g) => g.id === selected) : games[0];
-  return (
-    <section className="report-viewer" aria-label="Game reports">
-      <label className="grid gap-1">
-        Game
-        <select
-          className="min-h-11 max-w-full rounded-lg border border-slate-600 bg-slate-900 px-3 text-white"
-          value={game?.id ?? ""}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          {!game && <option value="">Choose a game</option>}
-          {games.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {game ? (
-        <GamePreview key={game.id} game={game} />
-      ) : (
-        <p>Selected game unavailable.</p>
-      )}
-    </section>
-  );
-}
-function GamePreview({ game }: { game: Game }) {
   const preview = useReportRead<Preview>(
     endpoint +
       "?" +
       new URLSearchParams({ eventId: game.eventId, gameId: game.id }),
   );
-  const [key, setKey] = useState("team");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
@@ -112,7 +71,7 @@ function GamePreview({ game }: { game: Game }) {
   const sending = useRef(false);
   const confirm = useRef<HTMLDialogElement>(null);
   const data = preview.data;
-  const report = data?.reports.find((r) => r.key === key) ?? data?.reports[0];
+  const report = data?.reports.find((r) => r.key === reportKey);
   async function download() {
     if (!report) return;
     try {
@@ -151,7 +110,7 @@ function GamePreview({ game }: { game: Game }) {
       confirm.current?.close();
     }
   }
-  if (!data || !report)
+  if (!data)
     return (
       <div role="status">
         {preview.error || "Loading game reports…"}{" "}
@@ -162,20 +121,9 @@ function GamePreview({ game }: { game: Game }) {
         )}
       </div>
     );
+  if (!report) return <p role="status">This game report is unavailable.</p>;
   return (
     <>
-      <nav className="report-switcher" aria-label="Game report audience">
-        {data.reports.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            aria-current={r.key === report.key ? "page" : undefined}
-            onClick={() => setKey(r.key)}
-          >
-            {r.key === "team" ? "Team" : r.title}
-          </button>
-        ))}
-      </nav>
       <div className="report-actions">
         <button className="btn" type="button" onClick={() => void download()}>
           Download PDF
@@ -219,7 +167,9 @@ function GamePreview({ game }: { game: Game }) {
         }}
       >
         <h2>Review game report email</h2>
-        <p>{game.label}</p>
+        <p>
+          {game.label} · vs {game.opponent}
+        </p>
         <p>Each player receives their own report and the team report.</p>
         <ul>
           {data.recipients.map((r) => (

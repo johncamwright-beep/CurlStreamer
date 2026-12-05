@@ -395,37 +395,6 @@
   gap: 8px;
 }
 
-.dashboard-report-receipt {
-  width: min(92vw, 28rem);
-  margin: auto;
-  color: #f5f8fe;
-  background: #101c2c;
-  border: 1px solid #526d86;
-  border-radius: 12px;
-  padding: 20px;
-}
-.dashboard-report-receipt::backdrop {
-  background: rgb(3 12 22 / 70%);
-}
-.dashboard-report-receipt h2 {
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-.dashboard-report-receipt p {
-  margin-block: 8px;
-  color: #c2cfdf;
-}
-.dashboard-report-receipt li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid #344c63;
-}
-.dashboard-report-receipt button {
-  margin-top: 12px;
-}
 .dashboard-more {
   position: relative;
   margin-inline-start: auto;

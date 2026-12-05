@@ -293,6 +293,17 @@ test("a standalone flag adjusts the timestamp and preserves its notes", async ({
   await expect(page.getByRole("link")).toHaveCount(1);
   await expect(timestamp).toHaveCount(0);
   await expect(link).toHaveAttribute("href", `${recording}&t=113s`);
+  await page
+    .context()
+    .route("https://www.youtube.com/watch?*", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Recording fixture" }),
+    );
+  const [videoTab] = await Promise.all([
+    page.waitForEvent("popup"),
+    link.click(),
+  ]);
+  await expect(videoTab).toHaveURL(`${recording}&t=113s`);
+  await videoTab.close();
   await adjust.click();
   await expect(timestamp).toHaveValue("0:01:53");
   await timestamp.fill("2:01");

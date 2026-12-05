@@ -106,6 +106,41 @@ export async function GET(request: Request) {
     );
   }
 }
+const linkInput = z.strictObject({
+  gameId: z.uuid(),
+  reviewId: z.uuid(),
+  shotId: z.uuid(),
+});
+export async function PATCH(request: Request) {
+  if (!enabled()) return new NextResponse(null, { status: 404, headers });
+  if (!sameOrigin(request))
+    return new NextResponse(null, { status: 403, headers });
+  const parsed = linkInput.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return new NextResponse(null, { status: 400, headers });
+  try {
+    const current = await context(parsed.data.gameId);
+    if (!current) return new NextResponse(null, { status: 403, headers });
+    const shot = currentShots(current.state.events).find(
+      (s) => s.id === parsed.data.shotId,
+    );
+    if (!shot) return new NextResponse(null, { status: 404, headers });
+    const { error } = await createAdminSupabaseClient().rpc(
+      "link_review_to_shot",
+      {
+        p_actor: current.scope.actorUserId,
+        p_org: current.scope.organizationId,
+        p_game: current.scope.gameId,
+        p_review: parsed.data.reviewId,
+        p_shot: shot.id,
+        p_player: shot.playerId,
+      },
+    );
+    if (error) return new NextResponse(null, { status: 409, headers });
+    return new NextResponse(null, { status: 204, headers });
+  } catch {
+    return new NextResponse(null, { status: 503, headers });
+  }
+}
 export async function POST(request: Request) {
   if (!enabled()) return new NextResponse(null, { status: 404, headers });
   if (!sameOrigin(request))

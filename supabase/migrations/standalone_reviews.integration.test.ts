@@ -31,8 +31,40 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync("supabase/migrations/0110_review_shot_links.sql", "utf8"),
+  );
 });
 afterAll(() => db.close());
+it("keeps player shot context and scopes legacy shot associations to their game, actor and player", async () => {
+  const review = crypto.randomUUID(),
+    shot = crypto.randomUUID();
+  await db.query(
+    "select save_standalone_review($1,$2,$3,$4,'player','lead','Alex','Review',now(),4,2)",
+    [actor, org, game, review],
+  );
+  const link = (who: string, player: string) =>
+    db.query("select link_review_to_shot($1,$2,$3,$4,$5,$6)", [
+      who,
+      org,
+      game,
+      review,
+      shot,
+      player,
+    ]);
+  await expect(link(actor, "second")).rejects.toThrow("Review unavailable");
+  await expect(link(id, "lead")).rejects.toThrow("denied");
+  await link(actor, "lead");
+  await link(actor, "lead");
+  expect(
+    (
+      await db.query(
+        "select shot_id from shot_tracker_review_shot_links where review_id=$1",
+        [review],
+      )
+    ).rows,
+  ).toEqual([{ shot_id: shot }]);
+});
 it("stores highlight feedback with its own note and rejects conflicting retries", async () => {
   const request = "66666666-6666-4666-8666-666666666666";
   const saveFlag = (details: unknown) =>

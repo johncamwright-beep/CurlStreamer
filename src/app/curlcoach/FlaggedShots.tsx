@@ -1,6 +1,17 @@
 "use client";
 import { useState } from "react";
-import type { AnalysisShot } from "@/lib/curlcoach/analysis";
+import type { AnalysisShot } from "@/lib/curlcoach/advanced-analysis";
+import {
+  flagShotMetrics,
+  linkedFlagShot,
+} from "@/lib/curlcoach/flag-shot-metrics";
+import { rockNumber } from "@/lib/curlcoach/lineup";
+import {
+  positiveFeedbackLabels,
+  type FlagDetails,
+} from "@/lib/curlcoach/flag-details";
+import { ShotMetrics } from "./ShotMetrics";
+import { LinkFlagShot } from "./LinkFlagShot";
 import type { CoachGame } from "@/lib/curlcoach/event";
 import type { RosterEntry } from "@/lib/curlcoach/model";
 import { parseReviewTime } from "@/lib/curlcoach/flagged-shots";
@@ -14,6 +25,21 @@ import {
 } from "@/lib/curlcoach/review";
 import { standaloneReviewVideo } from "@/lib/curlcoach/standalone-review";
 
+function FlagCategory({ details }: { details?: FlagDetails }) {
+  if (!details) return null;
+  return (
+    <p>
+      {details.kind === "highlight"
+        ? [
+            "Highlight",
+            ...(details.positiveFeedback ?? []).map(
+              (id) => positiveFeedbackLabels[id],
+            ),
+          ].join(" · ")
+        : "Flagged miss"}
+    </p>
+  );
+}
 function FlagVideo({
   gameId,
   target,
@@ -92,7 +118,7 @@ function FlagVideo({
       <div className="flex flex-wrap items-center gap-x-3">
         {link ? (
           <a
-            className="inline-flex min-h-11 items-center"
+            className="btn inline-flex min-h-11 items-center underline"
             href={link}
             target="_blank"
             rel="noopener noreferrer"
@@ -155,6 +181,7 @@ function FlagVideo({
 
 export default function FlaggedShots({
   shots,
+  allShots = shots,
   games,
   players,
   playerId,
@@ -162,6 +189,7 @@ export default function FlaggedShots({
   onSaved,
 }: {
   shots: AnalysisShot[];
+  allShots?: AnalysisShot[];
   games: CoachGame[];
   players: RosterEntry[];
   playerId: string;
@@ -191,15 +219,28 @@ export default function FlaggedShots({
         <p>No flagged shots match these filters.</p>
       )}
       {standalone.map(({ game, review }) => {
+        const shot = linkedFlagShot(game.id, review, allShots);
+        const slot = shot
+          ? { end: shot.end, shot: rockNumber(shot) }
+          : review.shotContext;
         const video = standaloneReviewVideo(review, game.broadcastReview);
         return (
           <article className="event-card" key={`${game.id}:${review.id}`}>
             <h2>{review.audience === "team" ? "Team" : review.playerName}</h2>
             <p>
               {game.label} · vs {game.opponent}
-              {review.shotContext &&
-                ` · End ${review.shotContext.end} · Shot ${review.shotContext.shot}`}
+              {slot && ` · End ${slot.end} · Shot ${slot.shot}`}
             </p>
+            <FlagCategory details={review.flagDetails} />
+            {shot && <ShotMetrics metrics={flagShotMetrics(shot)} />}
+            {canSave && (!shot || review.linkedShotId) && (
+              <LinkFlagShot
+                gameId={game.id}
+                review={review}
+                shots={allShots}
+                onSaved={onSaved}
+              />
+            )}
             <FlagVideo
               key={`${video?.url}:${reviewStart(video)}:${video?.estimated}:${review.note}`}
               gameId={game.id}
@@ -223,9 +264,10 @@ export default function FlaggedShots({
             <h2>{name}</h2>
             <p>
               {game && `${game.label} · vs ${game.opponent} · `}
-              End {shot.end} · Shot {shot.stone}
-              {shot.type && ` · ${shot.type}`}
+              End {shot.end} · Shot {rockNumber(shot)}
             </p>
+            <FlagCategory details={shot.flagDetails} />
+            <ShotMetrics metrics={flagShotMetrics(shot)} />
             <FlagVideo
               key={`${video?.url}:${reviewStart(video)}:${video?.estimated}:${shot.note}`}
               gameId={shot.gameId}

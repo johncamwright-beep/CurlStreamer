@@ -203,7 +203,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   });
   expect(writes[1].length).toBeLessThan(1000);
   expect(playerFlag.review.video).toBeUndefined();
-  expect(playerFlag.review.shotContext).toBeUndefined();
+  expect(playerFlag.review.shotContext).toEqual({ end: 3, shot: 7 });
 
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
   await page.getByRole("switch", { name: "Team flag" }).click();

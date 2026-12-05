@@ -30,9 +30,8 @@ export const localReviewSaveSchema = z
   })
   .strict()
   .refine(
-    ({ review, shotId }) =>
-      !review.shotContext || (review.audience === "team" && shotId === null),
-    "Shot context is only accepted for standalone Team flags",
+    ({ review, shotId }) => !review.shotContext || shotId === null,
+    "Shot context is only accepted for standalone flags",
   )
   .refine(
     ({ review, shotId }) =>

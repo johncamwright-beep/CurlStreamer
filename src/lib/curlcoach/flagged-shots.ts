@@ -1,6 +1,13 @@
 import { standaloneReviewVideo } from "./standalone-review";
 import { z } from "zod";
-import { gameShots, type CoachEvent } from "./event";
+import { analysisGameShots } from "./advanced-analysis";
+import {
+  flagShotMetrics,
+  linkedFlagShot,
+  type ShotMetric,
+} from "./flag-shot-metrics";
+import { rockNumber } from "./lineup";
+import { type CoachEvent } from "./event";
 import { recordingLink, reviewLink, type VideoReview } from "./review";
 import type { ReportPacket } from "./reports";
 
@@ -30,6 +37,7 @@ export type ReportFlag = {
   note: string;
   url: string | null;
   estimated: boolean;
+  metrics?: ShotMetric[];
   flagDetails?: import("./flag-details").FlagDetails;
 };
 export function parseReviewTime(value: string): number | null {
@@ -43,65 +51,72 @@ export function reportFlags(
   event: CoachEvent,
   audience: { playerId: string } | "team",
 ): ReportFlag[] {
-  return event.games.flatMap((game) => [
-    ...gameShots(game)
-      .filter(
-        (shot) =>
-          (shot.flagged ?? !!shot.review) &&
-          (audience === "team"
-            ? shot.flagAudience === "team"
-            : shot.flagAudience !== "team" &&
-              shot.playerId === audience.playerId),
-      )
-      .map((shot) => ({
-        gameId: game.id,
-        shotId: shot.id,
-        game: `${game.label} · vs ${game.opponent}`,
-        ...(audience === "team"
-          ? {
-              shooter:
-                game.state.roster?.find((player) => player.id === shot.playerId)
-                  ?.name ??
-                game.roster?.find((player) => player.id === shot.playerId)
-                  ?.name ??
-                shot.position,
-            }
-          : {}),
-        end: shot.end,
-        stone: shot.stone,
-        type: shot.type ?? "Shot",
-        note: shot.note,
-        flagDetails: shot.flagDetails,
-        url: reviewLink(shot.videoReview) ?? recordingLink(shot.videoReview),
-        estimated: !!shot.videoReview?.estimated,
-      })),
-    ...(game.standaloneReviews ?? [])
-      .filter((review) =>
-        audience === "team"
-          ? review.audience === "team"
-          : review.audience === "player" &&
-            review.playerId === audience.playerId,
-      )
-      .map((review) => {
-        const video = standaloneReviewVideo(review, game.broadcastReview);
-        return {
+  return event.games.flatMap((game) => {
+    const shots = analysisGameShots(game);
+    return [
+      ...shots
+        .filter(
+          (shot) =>
+            (shot.flagged ?? !!shot.review) &&
+            (audience === "team"
+              ? shot.flagAudience === "team"
+              : shot.flagAudience !== "team" &&
+                shot.playerId === audience.playerId),
+        )
+        .map((shot) => ({
           gameId: game.id,
-          shotId: review.id,
-          game: game.label + " · vs " + game.opponent,
-          shooter: review.playerName ?? undefined,
-          end: review.shotContext?.end ?? null,
-          stone: review.shotContext?.shot ?? null,
-          type:
-            review.flagDetails?.hasVideo === false
-              ? "Coaching note"
-              : "Video review",
-          note: review.note,
-          flagDetails: review.flagDetails,
-          url: reviewLink(video) ?? recordingLink(video),
-          estimated: !!video?.estimated,
-        };
-      }),
-  ]);
+          shotId: shot.id,
+          game: `${game.label} · vs ${game.opponent}`,
+          ...(audience === "team"
+            ? {
+                shooter:
+                  game.state.roster?.find(
+                    (player) => player.id === shot.playerId,
+                  )?.name ??
+                  game.roster?.find((player) => player.id === shot.playerId)
+                    ?.name ??
+                  shot.position,
+              }
+            : {}),
+          end: shot.end,
+          stone: rockNumber(shot),
+          metrics: flagShotMetrics(shot),
+          type: shot.type ?? "Shot",
+          note: shot.note,
+          flagDetails: shot.flagDetails,
+          url: reviewLink(shot.videoReview) ?? recordingLink(shot.videoReview),
+          estimated: !!shot.videoReview?.estimated,
+        })),
+      ...(game.standaloneReviews ?? [])
+        .filter((review) =>
+          audience === "team"
+            ? review.audience === "team"
+            : review.audience === "player" &&
+              review.playerId === audience.playerId,
+        )
+        .map((review) => {
+          const video = standaloneReviewVideo(review, game.broadcastReview);
+          const shot = linkedFlagShot(game.id, review, shots);
+          return {
+            gameId: game.id,
+            shotId: review.id,
+            game: game.label + " · vs " + game.opponent,
+            shooter: review.playerName ?? undefined,
+            end: shot?.end ?? review.shotContext?.end ?? null,
+            stone: shot ? rockNumber(shot) : (review.shotContext?.shot ?? null),
+            metrics: shot ? flagShotMetrics(shot) : undefined,
+            type:
+              review.flagDetails?.hasVideo === false
+                ? "Coaching note"
+                : "Video review",
+            note: review.note,
+            flagDetails: review.flagDetails,
+            url: reviewLink(video) ?? recordingLink(video),
+            estimated: !!video?.estimated,
+          };
+        }),
+    ];
+  });
 }
 export function playerReportFlags(event: CoachEvent, playerId: string) {
   return reportFlags(event, { playerId });

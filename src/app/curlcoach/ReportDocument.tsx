@@ -1,4 +1,6 @@
 import { useId } from "react";
+import type { ReportLayout } from "@/lib/curlcoach/report-pdf";
+import { ShotMetrics } from "./ShotMetrics";
 import ReportComparison from "./ReportComparison";
 import {
   reportContent,
@@ -16,8 +18,29 @@ export default function ReportDocument({
   report: SavedReport;
   eventName: string;
 }) {
+  return (
+    <ReportSheet
+      title={report.title}
+      subtitle={eventName}
+      header="Event performance report"
+      cards={reportSummaryCards(report)}
+      blocks={reportContent(report)}
+      group={isGroupReport(report)}
+    />
+  );
+}
+
+export function ReportSheet({
+  title,
+  subtitle,
+  header,
+  cards,
+  blocks,
+  group,
+}: Pick<ReportLayout, "title" | "subtitle" | "header" | "cards" | "blocks"> & {
+  group: boolean;
+}) {
   const titleId = useId();
-  const cards = reportSummaryCards(report);
   return (
     <article className="report-document" aria-labelledby={titleId}>
       <header className="report-masthead">
@@ -25,12 +48,12 @@ export default function ReportDocument({
         <img src={reportLogo} width={268} height={67} alt="CurlStreamer" />
         <div>
           <strong>Shot Tracker</strong>
-          <span>Event performance report</span>
+          <span>{header}</span>
         </div>
       </header>
       <div className="report-sheet">
-        <h3 id={titleId}>{report.title}</h3>
-        <p className="report-event-name">{eventName}</p>
+        <h3 id={titleId}>{title}</h3>
+        <p className="report-event-name">{subtitle}</p>
         {cards.length > 0 && (
           <dl
             className={
@@ -83,7 +106,7 @@ export default function ReportDocument({
             ))}
           </dl>
         )}
-        {reportContent(report).map((block, index) => {
+        {blocks.map((block, index) => {
           switch (block.kind) {
             case "matrix":
               return <ReportComparison key={block.title} matrix={block} />;
@@ -113,7 +136,7 @@ export default function ReportDocument({
                       </caption>
                     )}
                     {(block.caption ||
-                      (isGroupReport(report) && block.layout !== "paired")) && (
+                      (group && block.layout !== "paired")) && (
                       <colgroup>
                         {block.widths.map((w, i) => (
                           <col
@@ -336,6 +359,7 @@ export default function ReportDocument({
                     )}
                   </h5>
                   <p className="report-note">{flag.type}</p>
+                  {flag.metrics && <ShotMetrics metrics={flag.metrics} />}
                   {flag.note && <p>{flag.note}</p>}
                   {flag.url ? (
                     <a

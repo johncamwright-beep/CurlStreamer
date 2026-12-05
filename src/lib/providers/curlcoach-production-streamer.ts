@@ -209,6 +209,7 @@ export async function loadProductionStreamerEvent(
         opponent_id: z.string().uuid().nullable().optional(),
         scheduled_start: z.string().nullable().optional(),
         timezone: z.string().nullable().optional(),
+        schedule_timezone: z.string().nullish(),
         game_number: z.number().nullable(),
         game_label: z.string().nullable(),
         game_status: z.string(),
@@ -370,7 +371,7 @@ export async function loadProductionStreamerEvent(
           )?.level ?? null,
         scheduledEnds: row.config.scheduledEnds,
         scheduledStart: row.scheduled_start,
-        timezone: row.timezone,
+        timezone: row.schedule_timezone ?? row.timezone,
         status: row.game_status,
         // The scheduling form stores the owning team in homeName.
         side: "home",

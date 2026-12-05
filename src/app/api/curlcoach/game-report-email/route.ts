@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { sameOrigin, labEnabled } from "@/lib/curlcoach/access";
 import { requireCoachAccount } from "@/lib/curlcoach/production-access";
 import {
-  gameEmailSelection,
+  confirmedGameEmail,
   GameEmailError,
   sendGameReports,
 } from "@/lib/providers/game-report-email";
@@ -18,12 +18,13 @@ export async function POST(request: Request) {
   if (process.env.CURLCOACH_ENABLED !== "true" || labEnabled())
     return new NextResponse(null, { status: 404 });
   if (!sameOrigin(request))
-    return reply({ error: "Open Games on this website." }, 403);
+    return reply({ error: "Open Reports on this website." }, 403);
   try {
-    const input = gameEmailSelection.safeParse(
+    const input = confirmedGameEmail.safeParse(
       await request.json().catch(() => null),
     );
-    if (!input.success) return reply({ error: "Invalid game." }, 400);
+    if (!input.success)
+      return reply({ error: "Preview the game reports before emailing." }, 400);
     const account = await requireCoachAccount();
     if (!account)
       return reply({ error: "ShotTracker coaching access required." }, 403);

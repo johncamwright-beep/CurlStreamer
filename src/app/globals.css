@@ -2,6 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
+.game-email-dialog {
+  margin: auto;
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: 85dvh;
+  padding: 1.2rem;
+  border: 1px solid #426075;
+  border-radius: 0.75rem;
+  background: #102131;
+  color: #f4f8fa;
+}
+.game-email-dialog::backdrop {
+  background: rgb(2 12 20 / 75%);
+}
+.game-email-dialog h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.game-email-dialog p,
+.game-email-dialog ul {
+  margin: 0.75rem 0;
+}
+.game-email-dialog li {
+  padding: 0.3rem 0;
+  overflow-wrap: anywhere;
+}
+.flag-shot-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  row-gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+.flag-shot-metrics dt {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+.flag-shot-metrics dd {
+  font-weight: 600;
+}
 .report-document {
   container-type: inline-size;
   overflow: hidden;

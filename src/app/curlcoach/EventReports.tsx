@@ -1,4 +1,6 @@
 "use client";
+import GamePreview from "./GameReports";
+import type { GameReportItem } from "@/lib/curlcoach/game-report";
 import ReportDocument from "./ReportDocument";
 import { ReportEmail } from "./ReportEmail";
 import {
@@ -46,6 +48,8 @@ export default function EventReports({
   eventId,
   playerTabs = [],
   initialStatus,
+  initialGameId,
+  initialAudience = "coach",
   loadPlayerTabs = false,
   visible = true,
   onStatus,
@@ -53,6 +57,8 @@ export default function EventReports({
   eventId: string;
   playerTabs?: NonNullable<ReportStatus["players"]>;
   initialStatus?: ReportStatus;
+  initialGameId?: string;
+  initialAudience?: "coach" | "team";
   loadPlayerTabs?: boolean;
   visible?: boolean;
   onStatus?: (status: ReportStatus | null) => void;
@@ -62,7 +68,11 @@ export default function EventReports({
     ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState<ReportAudience | null>(null),
-    [selected, setSelected] = useState<string>("coach");
+    [selected, setSelected] = useState<string>(
+      initialGameId || eventId === "standalone" ? "team" : initialAudience,
+    );
+  const [period, setPeriod] = useState(initialGameId ?? "event");
+  const [singleGames, setSingleGames] = useState<GameReportItem[] | null>(null);
   const [earlyTabs, setEarlyTabs] = useState<
     NonNullable<ReportStatus["players"]>
   >([]);
@@ -93,6 +103,17 @@ export default function EventReports({
   const lifetime = useRef<AbortController | null>(null);
   const load = useCallback(
     async (signal?: AbortSignal) => {
+      if (eventId === "standalone") {
+        const r = await fetch(
+          "/api/curlcoach/game-reports?eventId=standalone",
+          { cache: "no-store", signal },
+        );
+        const data = await r.json();
+        if (!r.ok || !Array.isArray(data.games))
+          throw Error(data.error ?? "Game reports could not be loaded.");
+        if (!signal?.aborted) setSingleGames(data.games);
+        return;
+      }
       const r = await fetch(
         `/api/curlcoach/reports?eventId=${encodeURIComponent(eventId)}`,
         { cache: "no-store", signal },
@@ -159,6 +180,7 @@ export default function EventReports({
     if (busy) return;
     setBusy(audience);
     setSelected(audience);
+    setPeriod("event");
     setError("");
     setFailures((f) => ({ ...f, [audience]: undefined }));
     const c = new AbortController();
@@ -216,7 +238,8 @@ export default function EventReports({
       if (!c.signal.aborted) setBusy(null);
     }
   }
-  const selectedAudience = selected.split(":")[0] as ReportAudience;
+  const selectedAudience: ReportAudience =
+    selected === "team" || selected === "coach" ? selected : "players";
   const entry = status?.entries.find((e) => e.audience === selectedAudience);
   const packet = entry?.packet;
   const current = selected.includes(":")
@@ -291,17 +314,49 @@ export default function EventReports({
   const playerEntry = status?.entries.find((e) => e.audience === "players");
   const savedPlayers = playerEntry?.packet?.reports ?? [];
   // Saved keys and names are authoritative for old editions, even if today's roster changed.
-  const players = savedPlayers.map((r) => ({ key: r.key, name: r.title }));
+  const players = savedPlayers.map((r) => ({
+    key: r.key,
+    name: r.title,
+    playerId: r.playerId,
+  }));
   const provisional = status
     ? (status.players ?? [])
     : loadPlayerTabs
       ? earlyTabs
       : playerTabs;
-  for (const player of playerEntry?.status === "ready" ? [] : provisional) {
-    if (!players.some((p) => p.key === player.key)) players.push(player);
+  for (const p of provisional) {
+    const existing = players.find((s) => s.key === p.key && s.name === p.name);
+    if (existing) existing.playerId ??= p.playerId;
+    else if (
+      playerEntry?.status !== "ready" &&
+      !players.some((s) => s.key === p.key)
+    )
+      players.push({ ...p, playerId: p.playerId });
+  }
+  const games = status?.games ?? singleGames ?? [];
+  const gamePlayers = [
+    ...new Map(
+      games.flatMap((g) => g.players.map((p) => [p.id, p] as const)),
+    ).values(),
+  ];
+  // Older saved reports may lack a roster ID. Join only unambiguous full names.
+  for (const p of players) {
+    if (p.playerId) continue;
+    const matches = gamePlayers.filter((g) => g.name === p.name);
+    if (
+      matches.length === 1 &&
+      players.filter((o) => o.name === p.name).length === 1
+    )
+      p.playerId = matches[0].id;
+  }
+  for (const p of gamePlayers) {
+    if (!players.some((s) => s.playerId === p.id))
+      players.push({ key: "game/" + p.id, name: p.name, playerId: p.id });
   }
   const choices = [
-    { key: "coach", name: "Coach", label: "Coach report" },
+    ...(eventId === "standalone"
+      ? []
+      : [{ key: "coach", name: "Coach", label: "Coach report" }]),
     { key: "team", name: "Team", label: "Team report" },
     ...players.map((p) => {
       const first = p.name.trim().split(/\s+/)[0];
@@ -317,8 +372,68 @@ export default function EventReports({
   ];
   const selectedKey =
     selected === "players" && current ? "players:" + current.key : selected;
+  const gamePlayerId = players.find(
+    (p) => "players:" + p.key === selectedKey,
+  )?.playerId;
+  const availableGames = games.filter(
+    (g) =>
+      selectedKey === "team" ||
+      (gamePlayerId && g.players.some((p) => p.id === gamePlayerId)),
+  );
+  const loading = eventId === "standalone" ? singleGames === null : !status;
+  const requestedGameUnavailable =
+    !!initialGameId &&
+    period === initialGameId &&
+    !loading &&
+    !games.some((g) => g.id === initialGameId);
+  const selectedGame = requestedGameUnavailable
+    ? undefined
+    : (availableGames.find((g) => g.id === period) ??
+      (current ? undefined : availableGames[0]));
   return (
     <section className="report-viewer" aria-label="Shot Tracker event reports">
+      <nav className="report-switcher" aria-label="Report audience">
+        {choices.map((c) => (
+          <button
+            type="button"
+            key={c.key}
+            aria-label={c.label}
+            aria-current={selectedKey === c.key ? "page" : undefined}
+            onClick={() => setSelected(c.key)}
+          >
+            {c.name}
+          </button>
+        ))}
+      </nav>
+      {(availableGames.length > 0 || current) && (
+        <nav
+          className="report-switcher report-periods"
+          aria-label="Available reports"
+        >
+          {availableGames.map((g) => (
+            <button
+              type="button"
+              key={g.id}
+              title={g.label + " · vs " + g.opponent}
+              aria-current={selectedGame?.id === g.id ? "page" : undefined}
+              onClick={() => setPeriod(g.id)}
+            >
+              {g.label}
+            </button>
+          ))}
+          {current && (
+            <button
+              type="button"
+              aria-current={
+                !selectedGame && !requestedGameUnavailable ? "page" : undefined
+              }
+              onClick={() => setPeriod("event")}
+            >
+              Event
+            </button>
+          )}
+        </nav>
+      )}
       <div className="report-actions">
         {canUpgrade && (
           <button
@@ -331,7 +446,7 @@ export default function EventReports({
               : "Update reports"}
           </button>
         )}
-        {status && !!missing.length && (
+        {status && !!missing.length && (!selectedGame || canGenerate) && (
           <button
             className="btn"
             disabled={!canGenerate || generatingSet || !!busy || !!processing}
@@ -344,7 +459,7 @@ export default function EventReports({
                 : "Generate remaining reports"}
           </button>
         )}
-        {current && packet && (
+        {!selectedGame && !requestedGameUnavailable && current && packet && (
           <>
             {selectedAudience !== "coach" && entry?.status === "ready" && (
               <ReportEmail
@@ -364,19 +479,7 @@ export default function EventReports({
           </>
         )}
       </div>
-      <nav className="report-switcher" aria-label="Event report list">
-        {choices.map((c) => (
-          <button
-            type="button"
-            key={c.key}
-            aria-label={c.label}
-            aria-current={selectedKey === c.key ? "page" : undefined}
-            onClick={() => setSelected(c.key)}
-          >
-            {c.name}
-          </button>
-        ))}
-      </nav>
+
       {status &&
         (busy ||
           processing ||
@@ -445,7 +548,17 @@ export default function EventReports({
       {status && !status.configured && !!missing.length && (
         <p>Generation is unavailable. Saved reports can still be viewed.</p>
       )}
-      {current && packet ? (
+      {requestedGameUnavailable ? (
+        <p className="report-empty" role="status">
+          This game has no charted shots or flags yet.
+        </p>
+      ) : selectedGame ? (
+        <GamePreview
+          key={selectedGame.id}
+          game={selectedGame}
+          reportKey={gamePlayerId ?? "team"}
+        />
+      ) : current && packet ? (
         <ReportPreview
           key={
             eventId +
@@ -462,12 +575,14 @@ export default function EventReports({
       ) : (
         !error && (
           <p className="report-empty" role="status">
-            {!status
+            {loading
               ? "Opening report…"
-              : status.reason ||
+              : status?.reason ||
                 (busy || generatingSet || processing
                   ? "Generating reports…"
-                  : "No report generated yet.")}
+                  : eventId === "standalone"
+                    ? "No charted shots or flags for this selection yet."
+                    : "No report generated yet.")}
           </p>
         )
       )}

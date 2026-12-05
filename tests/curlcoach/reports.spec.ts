@@ -207,6 +207,53 @@ test("game reports preview team and player attachments and send only after recip
     },
   }));
   const sent: unknown[] = [];
+  let linked = false;
+  const flag = {
+    gameId: game.id,
+    shotId: "review-one",
+    game: game.label,
+    shooter: "Alex",
+    type: "Video review",
+    note: "Hold the line through release.",
+    url: "https://youtu.be/abcdefghijk?t=62",
+    estimated: false,
+  };
+  await page.route("**/api/curlcoach/local-review**", (route) => {
+    if (route.request().method() === "PATCH") {
+      expect(route.request().postDataJSON()).toEqual({
+        gameId: game.id,
+        reviewId: flag.shotId,
+        shotId: "draw",
+      });
+      linked = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    expect(new URL(route.request().url()).searchParams.get("game")).toBe(
+      game.id,
+    );
+    return route.fulfill({
+      json: {
+        shots: [
+          {
+            id: "draw",
+            end: 2,
+            position: "Lead",
+            stone: 2,
+            playerId: "Alex",
+            type: "Draw",
+          },
+          {
+            id: "peel",
+            end: 2,
+            position: "Third",
+            stone: 2,
+            playerId: "Other",
+            type: "Peel",
+          },
+        ],
+      },
+    });
+  });
   await page.route("**/api/curlcoach/report-events*", (route) =>
     route.fulfill({
       json: {
@@ -226,7 +273,35 @@ test("game reports preview team and player attachments and send only after recip
     route.fulfill({
       json: new URL(route.request().url()).searchParams.has("gameId")
         ? {
-            reports,
+            reports: reports.map((r) =>
+              r.key !== "Alex"
+                ? r
+                : {
+                    ...r,
+                    layout: {
+                      ...r.layout,
+                      blocks: [
+                        ...r.layout.blocks,
+                        {
+                          kind: "flag",
+                          flag: {
+                            ...flag,
+                            end: linked ? 2 : null,
+                            stone: linked ? 2 : null,
+                            ...(linked
+                              ? { metrics: [{ label: "Grade", value: "3/5" }] }
+                              : {
+                                  unlinkedReview: {
+                                    audience: "player",
+                                    playerId: "Alex",
+                                  },
+                                }),
+                          },
+                        },
+                      ],
+                    },
+                  },
+            ),
             previewRevision: "a".repeat(64),
             recipients: [
               { key: "Alex", name: "Alex", to: "alex@example.org", cc: [] },
@@ -258,6 +333,22 @@ test("game reports preview team and player attachments and send only after recip
   ).toBeVisible();
   await page.getByRole("button", { name: "Alex", exact: true }).click();
   await expect(page.getByRole("article", { name: "Alex" })).toBeVisible();
+  await page.getByRole("button", { name: "Link charted shot" }).click();
+  const choices = page.getByRole("combobox", {
+    name: "Charted shot",
+    exact: true,
+  });
+  await expect(choices.getByRole("option", { name: /Peel/ })).toHaveCount(0);
+  await choices.selectOption({ label: "End 2 · Rock 2 · Draw" });
+  await page.getByRole("button", { name: "Save link" }).click();
+  await expect(page.getByText("3/5", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Alex · Game 2 · End 2 · Stone 2" }),
+  ).toBeVisible();
+  await expect(page.getByText(flag.note)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review video" }),
+  ).toHaveAttribute("href", flag.url);
   await page.getByRole("button", { name: "Review email" }).click();
   await expect(page.getByRole("dialog")).toContainText("alex@example.org");
   await page.getByRole("button", { name: "Cancel" }).click();

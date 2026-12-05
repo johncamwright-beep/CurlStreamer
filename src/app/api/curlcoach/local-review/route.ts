@@ -90,6 +90,7 @@ export async function GET(request: Request) {
           end: shot.end,
           stone: shot.stone,
           position: shot.position,
+          type: shot.type,
           player:
             current.state.roster?.find((player) => player.id === shot.playerId)
               ?.name ?? shot.position,

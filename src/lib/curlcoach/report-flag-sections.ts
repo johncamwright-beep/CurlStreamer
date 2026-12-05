@@ -26,7 +26,13 @@ export function reportFlagSections(
       sections.push({
         kind: "flag",
         flag: labels.length
-          ? { ...flag, type: [flag.type, ...labels].join(" · ") }
+          ? {
+              ...flag,
+              metrics: [
+                ...(flag.metrics ?? []),
+                { label: "Positive feedback", value: labels.join(", ") },
+              ],
+            }
           : flag,
       });
     }

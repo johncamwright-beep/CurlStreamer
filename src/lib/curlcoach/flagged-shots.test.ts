@@ -8,6 +8,113 @@ import {
 import { gameShots, sampleEvent } from "./event";
 import { withRecordedReviewTime } from "./review";
 import type { ReportPacket } from "./reports";
+import { rockNumber } from "./lineup";
+import { difficultyIdentity } from "./difficulty";
+
+it("shows the same recorded details for a linked player miss and a team highlight without copying private chart notes", () => {
+  const event = sampleEvent("shorty-example");
+  const game = event.games[0];
+  event.games = [game];
+  const shot = {
+    ...gameShots(game)[0],
+    end: 3,
+    type: "Draw" as const,
+    grade: 0,
+    deficiency: "Heavy" as const,
+    line: "Tight" as const,
+    note: "Private chart note",
+  };
+  game.state.events = [
+    {
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      revision: 1,
+      shotId: shot.id,
+      shot,
+      actor: "coach",
+      at: "2026-12-04T15:00:00Z",
+    },
+  ];
+  game.scoreboardAvailable = true;
+  game.ends = [
+    { end: 1, us: 0, them: 2, hammer: null },
+    { end: 2, us: 1, them: 0, hammer: null },
+    { end: 3, us: 3, them: 0, hammer: null },
+  ];
+  game.advancedReady = true;
+  game.advancedRecords = [
+    {
+      shotId: shot.id,
+      identity: difficultyIdentity(shot),
+      revision: 1,
+      valid: true,
+      needsReview: false,
+      assessments: {},
+      values: { removedTargets: 0 },
+    },
+  ];
+  const base = {
+    id: crypto.randomUUID(),
+    playerId: shot.playerId,
+    playerName: "Sample player",
+    audience: "player" as const,
+    flagDetails: { kind: "miss" as const },
+    note: "Hold the line through release.",
+    selectedAt: "2026-12-04T15:00:00Z",
+  };
+  game.standaloneReviews = [
+    base,
+    {
+      ...base,
+      id: crypto.randomUUID(),
+      playerId: null,
+      playerName: null,
+      audience: "team",
+      flagDetails: { kind: "highlight", positiveFeedback: ["team_good_sweep"] },
+      shotContext: { end: 3, shot: rockNumber(shot) },
+    },
+  ];
+  const playerFlag = () =>
+    playerReportFlags(event, shot.playerId).find((f) => f.shotId === base.id)!;
+  expect(playerFlag()).toMatchObject({
+    unlinkedReview: { playerId: shot.playerId },
+    end: null,
+    metrics: [],
+  });
+  game.standaloneReviews[0].linkedShotId = shot.id;
+  const linked = playerFlag();
+  expect(linked).toMatchObject({
+    end: 3,
+    stone: rockNumber(shot),
+    note: base.note,
+  });
+  expect(linked.unlinkedReview).toBeUndefined();
+  expect(linked.metrics).toEqual(
+    expect.arrayContaining([
+      {
+        label: "Score entering end",
+        value: `${game.teamName} 1 – 2 ${game.opponent}`,
+      },
+      { label: "Shot", value: "Draw" },
+      { label: "Grade", value: "0/5" },
+      { label: "Line", value: "Tight" },
+      { label: "Miss reasons", value: "Heavy" },
+      { label: "Target stones removed", value: "0" },
+    ]),
+  );
+  const team = withReportFlags(
+    { audience: "team", reports: [{}] } as ReportPacket,
+    event,
+  ).reports[0].flags!;
+  expect(
+    team.find((f) => f.shotId === game.standaloneReviews![1].id)?.metrics,
+  ).toEqual(linked.metrics);
+  expect(JSON.stringify(team)).not.toContain(shot.note);
+  game.ends.shift();
+  expect(
+    playerFlag().metrics?.some((m) => m.label === "Score entering end"),
+  ).toBe(false);
+});
 
 it("routes standalone reviews without adding any scored attempts", () => {
   const event = sampleEvent("shorty-example");
@@ -228,7 +335,12 @@ it("keeps legacy, miss and highlight notes in their own report sections and audi
   expect(blocks.at(-1)).toMatchObject({
     kind: "flag",
     flag: {
-      type: expect.stringContaining("Good sweep"),
+      metrics: expect.arrayContaining([
+        {
+          label: "Positive feedback",
+          value: expect.stringContaining("Good sweep"),
+        },
+      ]),
       url: expect.stringContaining("t=23s"),
     },
   });

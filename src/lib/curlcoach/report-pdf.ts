@@ -458,13 +458,18 @@ export async function renderReportPDF(layout: ReportLayout) {
           10,
           true,
         );
-        text(flag.type, 9, false, muted);
+        if (flag.unlinkedReview)
+          text("Charted shot not linked.", 9, false, muted);
+        else if (!flag.metrics?.length) text(flag.type, 9, false, muted);
         if (flag.metrics?.length)
           text(
             flag.metrics.map((m) => m.label + ": " + m.value).join("  ·  "),
             9,
           );
-        if (flag.note) text(flag.note);
+        if (flag.note) {
+          text("Coach feedback", 9, true);
+          text(flag.note);
+        }
         if (flag.url) {
           ensure(8);
           pdf.setFontSize(10);

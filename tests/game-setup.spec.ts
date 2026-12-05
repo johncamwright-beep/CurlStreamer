@@ -564,7 +564,7 @@ test("an empty YouTube title blocks reservation until it is filled", async ({
     ),
   ).toBe(true);
 });
-test("the game fields form two rows of four on desktop and fit on phones", async ({
+test("the game fields including Playoffs align in four desktop columns and fit on phones", async ({
   page,
 }, info) => {
   await fillGame(page);
@@ -572,6 +572,7 @@ test("the game fields form two rows of four on desktop and fit on phones", async
   const labels = [
     "Season",
     "Event",
+    "Playoffs",
     "Date",
     "Time",
     "Team",
@@ -581,14 +582,20 @@ test("the game fields form two rows of four on desktop and fit on phones", async
   ];
   const boxes = await Promise.all(
     labels.map((label) =>
-      (["Season", "Event", "Opponent", "Timezone", "Ends"].includes(label)
+      (["Season", "Event", "Playoffs", "Opponent", "Timezone", "Ends"].includes(
+        label,
+      )
         ? page.getByRole("combobox", { name: label, exact: true })
         : page.getByLabel(label, { exact: true })
       ).boundingBox(),
     ),
   );
-  for (const start of [0, 4]) {
-    for (let index = start; index < start + 4; index++) {
+  for (const start of [0, 4, 8]) {
+    for (
+      let index = start;
+      index < Math.min(start + 4, boxes.length);
+      index++
+    ) {
       const box = boxes[index]!;
       expect(box.y).toBeCloseTo(boxes[start]!.y, 0);
       if (index > start) {
@@ -600,7 +607,7 @@ test("the game fields form two rows of four on desktop and fit on phones", async
   expect(boxes[4]!.y).toBeGreaterThan(boxes[0]!.y + boxes[0]!.height);
   for (const [column, name] of [
     [1, "Create event"],
-    [5, "Create new opponent"],
+    [6, "Create new opponent"],
   ] as const) {
     const add = await page
       .getByRole("button", { name, exact: true })

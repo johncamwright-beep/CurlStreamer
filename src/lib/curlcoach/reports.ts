@@ -189,7 +189,12 @@ export function reportInputs(
   ];
   function build(key: string, title: string, playerId?: string): ReportInput {
     const highlights = reportTrends(event, playerId);
-    const eventPerformance = reportEventPerformance(event, playerId, true);
+    const eventPerformance = reportEventPerformance(
+      event,
+      playerId,
+      !!playerId,
+      "subtype",
+    );
     const evidence: Evidence[] = [];
     const limitations = [
       "Recorded grades use the provisional 0–5 scale, not a verified Curling Canada benchmark. Zero counts; excluded and ungraded shots do not enter the shooting percentage.",

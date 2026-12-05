@@ -216,6 +216,7 @@ export function withReportAnalysis(
               event,
               packet.audience === "players" ? saved.playerId : undefined,
               true,
+              "subtype",
             )
           : undefined;
       return {

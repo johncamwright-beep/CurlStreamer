@@ -6,7 +6,7 @@ import { reportAnalysis, withReportAnalysis } from "./report-analysis";
 import { reportShotLabel } from "./report-shot-types";
 import { reportEventPerformance } from "./event-performance";
 import { reportMatrix } from "./report-matrix";
-import type { ReportPacket } from "./reports";
+import { reportInputs, type ReportPacket } from "./reports";
 import type { Shot } from "./model";
 
 it("assigns each attempt to one shot row across games, event trends, misses and flags", () => {
@@ -82,6 +82,16 @@ it("assigns each attempt to one shot row across games, event trends, misses and 
     expect(rows.find((r) => r.label === labels[4])?.total.value).toBeNull();
   }
   const analysis = reportAnalysis(event, "player");
+  const coachPeriod = reportInputs(event, "coach")[0].eventPerformance!
+    .points[0];
+  expect(coachPeriod.playerStats).toBeUndefined();
+  expect(coachPeriod.byType[labels[0]]).toMatchObject({
+    graded: 2,
+    percent: 60,
+  });
+  expect(
+    reportEventPerformance(event).points[0].byType["Hit & Roll"].graded,
+  ).toBe(4);
   expect(
     analysis.misses.byShot.find((r) => r.label === labels[0])?.attempts,
   ).toBe(2);

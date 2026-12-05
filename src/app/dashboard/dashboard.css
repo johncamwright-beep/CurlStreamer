@@ -406,7 +406,6 @@
 
 .dashboard-actions > a,
 .dashboard-actions > div a,
-.dashboard-email-reports,
 .dashboard-more summary {
   display: inline-flex;
   align-items: center;

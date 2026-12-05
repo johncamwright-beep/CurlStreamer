@@ -202,7 +202,7 @@ it("unifies explicit miss selections across old and new fields without counting 
     outcomes: { Make: 1, Partial: 0, Limited: 0, Xmiss: 0 },
     reasons: { tagged: 2, counts: { "Wreck on guard": 2, Light: 2 } },
     missPatternsByShot: {
-      Draw: { tagged: 2, counts: { "Wreck on guard": 2 } },
+      "Draw - Straight Draw": { tagged: 2, counts: { "Wreck on guard": 2 } },
     },
   });
   expect(

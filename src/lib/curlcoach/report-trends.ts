@@ -1,4 +1,6 @@
-import { currentShots, report, shotTypes, type Shot } from "./model";
+import { report, type Shot } from "./model";
+import { analysisGameShots } from "./advanced-analysis";
+import { reportShotGroups, reportShotLabel } from "./report-shot-types";
 import { advancedReport } from "./advanced-report";
 import type { CoachEvent } from "./event";
 import type { Evidence } from "./reports";
@@ -18,7 +20,7 @@ export function reportTrends(
   const games = event.games.map((game, i) => ({
     game,
     index: i + 1,
-    shots: currentShots(game.state.events).filter(
+    shots: analysisGameShots(game).filter(
       (s) => !s.excluded && (!playerId || s.playerId === playerId),
     ),
   }));
@@ -59,17 +61,14 @@ export function reportTrends(
       true,
     ).groups.flatMap((group) => group.metrics),
   }));
-  const types = shotTypes.flatMap((type, i) => {
-    const pool = shots.filter((s) => s.type === type);
+  const groups = reportShotGroups(shots);
+  const types = groups.flatMap(({ label: type, key, shots: pool }) => {
     const r = report(pool);
     return r.scored >= 5
-      ? [evidence(`highlight-type-${i}`, type, shooting(pool), r.scored)]
+      ? [evidence(`highlight-type-${key}`, type, shooting(pool), r.scored)]
       : [];
   });
-  const subtypes = advanced.filter(
-    (e) => e.id.startsWith("advanced-subtype-") && e.sample >= 5,
-  );
-  result.strengths = [...types, ...subtypes]
+  result.strengths = types
     .sort(
       (a, b) =>
         parseFloat(b.value) - parseFloat(a.value) || b.sample - a.sample,
@@ -148,10 +147,16 @@ export function reportTrends(
 
   // Follow the SAME category across all games, including assessed zeroes and gaps.
   // At least two observations of a miss overall and two adequately charted games.
-  for (const type of [null, ...shotTypes]) {
+  for (const { label: type, key } of [
+    { label: null, key: "overall" },
+    ...groups,
+  ]) {
     const series = games.map((g) => ({
       ...g,
-      pool: g.shots.filter((s) => type === null || s.type === type),
+      pool:
+        type === null
+          ? g.shots
+          : g.shots.filter((s) => reportShotLabel(s) === type),
     }));
     const assessed = series.filter((g) => report(g.pool).scored >= 4);
     if (assessed.length < 2) continue;
@@ -159,7 +164,7 @@ export function reportTrends(
     if (Math.max(...values) - Math.min(...values) < 10) continue;
     result.acrossGames.push(
       evidence(
-        `trend-shooting-${type === null ? "overall" : shotTypes.indexOf(type)}`,
+        `trend-shooting-${key}`,
         `${type ?? "Overall"}: shooting through the event`,
         series.map((g) => `Game ${g.index}: ${shooting(g.pool)}`).join("; ") +
           ". Compare the full sequence; sparse games and different difficulty mix limit conclusions.",

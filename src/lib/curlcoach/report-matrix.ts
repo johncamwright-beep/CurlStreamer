@@ -3,7 +3,7 @@ import type {
   PlayerPeriodStats,
 } from "./event-performance";
 import { difficultyLabels } from "./difficulty";
-import { executions, shotTypes, turns } from "./model";
+import { executions, turns } from "./model";
 import {
   outcomeLabel,
   rankedMissReasons,
@@ -148,8 +148,12 @@ export function reportMatrix(
   group(
     "Shot performance",
     "shooting",
-    shotTypes
-      .filter((t) => periods.some((p) => p.stats.byType[t]?.graded))
+    [...new Set(periods.flatMap((p) => Object.keys(p.stats.byType)))]
+      .filter((t) =>
+        periods.some(
+          (p) => p.stats.byType[t]?.attempts ?? p.stats.byType[t]?.graded,
+        ),
+      )
       .map((t) => row(t, (s) => shooting(s.byType[t]))),
   );
   const levels = ["A", "B", "C"] as const;

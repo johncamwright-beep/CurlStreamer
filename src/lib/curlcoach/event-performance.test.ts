@@ -175,13 +175,13 @@ it("shows recurring same-shot pairs with pooled, observed denominators", () => {
   );
   expect(pairs(games).map((r) => r.label)).toEqual([
     "Peel · Flash Wide",
-    "Draw · Light",
+    "Draw - Straight Draw · Light",
   ]);
   expect(pairs(trends).map((r) => r.label)).toEqual([
     "Come Around · Wreck on guard",
     "Peel · Flash Wide",
-    "Draw · Overcurl",
-    "Draw · Light",
+    "Draw - Straight Draw · Overcurl",
+    "Draw - Straight Draw · Light",
   ]);
   expect(pairs(trends)[0].cells).toEqual([
     { value: 100, sample: "2/2" },
@@ -335,13 +335,13 @@ it("compares every game and the last five events with distinct counts, genuine z
       expect(totals).toEqual([...totals].sort((a, b) => b - a));
     }
   }
-  const draw = rows(events).find((r) => r.label === "Draw")!;
+  const draw = rows(events).find((r) => r.label === "Draw - Straight Draw")!;
   expect(draw.cells[0]).toEqual({ value: 0, sample: "2" });
   expect(draw.cells.at(-1)?.value).toBeCloseTo((100 * 26) / 30);
   expect(draw.total.sample).toBe("14");
   expect(draw.total.value).toBeCloseTo((100 * (26 + 18)) / 70);
   expect(matrixChange(draw).text).toBe("+86.7 pp");
-  const gameDraw = rows(games).find((r) => r.label === "Draw")!;
+  const gameDraw = rows(games).find((r) => r.label === "Draw - Straight Draw")!;
   expect(gameDraw.total).toEqual(draw.cells.at(-1));
   expect(gameDraw.cells[5].value).toBeNull();
   expect(matrixPoints(gameDraw).map((point) => point.x)).toEqual([
@@ -543,14 +543,14 @@ it("connects measured points across missing events and grounds player notes in t
     proof.find(
       (e) =>
         e.id.startsWith("event-") &&
-        e.label === "Draw · Tagged miss · Wreck on guard",
+        e.label === "Draw - Straight Draw · Tagged miss · Wreck on guard",
     )?.value,
   ).toBe("G1=3/3; Total=3/3");
   expect(
     proof.find(
       (e) =>
         e.id.startsWith("events-") &&
-        e.label === "Draw · Tagged miss · Overcurl",
+        e.label === "Draw - Straight Draw · Tagged miss · Overcurl",
     )?.value,
   ).toBe("E1=4/4; E2=—; E3=3/3; Total=7/7");
   expect(JSON.stringify(proof)).not.toMatch(/Private|other/);
@@ -571,7 +571,7 @@ it("connects measured points across missing events and grounds player notes in t
   expect(matrices[1].narrative).toBe("");
   const draw = matrices[1].groups
     .find((g) => g.title === "Shot performance")!
-    .rows.find((r) => r.label === "Draw")!;
+    .rows.find((r) => r.label === "Draw - Straight Draw")!;
   expect(matrixPoints(draw).map((p) => p.x)).toEqual([0, 1]);
   expect(draw.cells[1].value).toBeNull();
 });
@@ -608,7 +608,7 @@ it("ranks up to fifteen recurring pairs from the full list in each matrix", () =
       group.title.startsWith("Recurring misses by shot"),
     )!.rows;
     expect(rows).toHaveLength(15);
-    expect(rows[0].label).toBe("Draw · Half Shot");
+    expect(rows[0].label).toBe("Draw - Straight Draw · Half Shot");
     expect(
       rows
         .map((r) => Number(r.total.sample!.split("/")[0]))

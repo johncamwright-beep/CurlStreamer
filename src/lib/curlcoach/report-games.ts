@@ -1,4 +1,5 @@
-import { difficultyGameShots } from "./event";
+import { analysisGameShots } from "./advanced-analysis";
+import { reportShotGroups } from "./report-shot-types";
 import {
   advancedReport,
   advancedEvidence,
@@ -6,14 +7,7 @@ import {
 } from "./advanced-report";
 import { difficultySummary, type DifficultySummary } from "./difficulty";
 import { difficultyEvidence } from "./difficulty-evidence";
-import {
-  report,
-  shotTypes,
-  turns,
-  executions,
-  deficiencies,
-  type Shot,
-} from "./model";
+import { report, turns, executions, deficiencies, type Shot } from "./model";
 import type { CoachEvent } from "./event";
 import type { Evidence } from "./reports";
 import type { ReportBasis } from "./report-counts";
@@ -45,7 +39,7 @@ export function playerReportGames(event: CoachEvent, playerId: string) {
       `${key}-advanced`,
     );
     evidence.push(...advancedEvidence(advanced, 40));
-    const shots = difficultyGameShots(g).filter(
+    const shots = analysisGameShots(g).filter(
       (s) => s.playerId === playerId && !s.excluded,
     );
     evidence.push(
@@ -129,12 +123,8 @@ export function playerReportGames(event: CoachEvent, playerId: string) {
         },
         {
           title: "Shot types",
-          metrics: shotTypes.map((t, i) =>
-            shooting(
-              `type-${i}`,
-              t,
-              shots.filter((s) => s.type === t),
-            ),
+          metrics: reportShotGroups(shots, true).map((group) =>
+            shooting(`type-${group.key}`, group.label, group.shots),
           ),
         },
         {

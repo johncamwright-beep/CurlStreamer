@@ -4,6 +4,7 @@ import { analysisEventShots } from "./advanced-analysis";
 import type { CoachEvent, CoachGame } from "./event";
 import { difficultyIdentity } from "./difficulty";
 import { taggedMissLabels } from "./report-misses";
+import { reportShotLabel } from "./report-shot-types";
 import { positiveFeedbackLabels } from "./enhanced-catalog";
 import { cellText, type MatrixCell } from "./report-matrix";
 import type { Evidence } from "./reports";
@@ -31,7 +32,8 @@ function observations(event: CoachEvent, games: CoachGame[], playerId: string) {
     for (const s of analysisEventShots({ ...event, games: [game] })) {
       if (s.excluded || s.playerId !== playerId) continue;
       const reasons = taggedMissLabels(s);
-      if (reasons.length) record(s.type, "Tagged miss", reasons);
+      const type = reportShotLabel(s);
+      if (reasons.length) record(type, "Tagged miss", reasons);
       const r = records.get(s.id);
       if (
         !game.advancedReady ||
@@ -42,7 +44,7 @@ function observations(event: CoachEvent, games: CoachGame[], playerId: string) {
       const { positiveFeedback } = r.values;
       if (Array.isArray(positiveFeedback))
         record(
-          s.type,
+          type,
           "Positive feedback",
           positiveFeedback.flatMap((k) =>
             Object.hasOwn(positiveFeedbackLabels, k)

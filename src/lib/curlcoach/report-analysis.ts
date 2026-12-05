@@ -5,7 +5,8 @@ import { playerEventWindow, reportEventPerformance } from "./event-performance";
 import { family, difficultyEventShots, type CoachEvent } from "./event";
 import { difficultySummary } from "./difficulty";
 import { withReportFlags } from "./flagged-shots";
-import { executions, report, shotTypes, turns, type Shot } from "./model";
+import { executions, report, turns, type Shot } from "./model";
+import { reportShotGroups, reportShotLabel } from "./report-shot-types";
 import { rankAnalysis } from "./ranking";
 import {
   outcomeLabel,
@@ -65,16 +66,9 @@ export function reportAnalysis(
     ),
   }));
   const shots = games.flatMap((game) => game.shots);
-  const performance = (labels: readonly string[], field: "turn" | "type") =>
+  const performance = (rows: ShootingRow[]) =>
     rankAnalysis(
-      labels
-        .map((label) =>
-          row(
-            label,
-            shots.filter((shot) => shot[field] === label),
-          ),
-        )
-        .filter((result) => result.shots > 0),
+      rows.filter((result) => result.shots > 0),
       "descending",
       (result) => result.percent,
       (result) => result.label,
@@ -96,8 +90,17 @@ export function reportAnalysis(
       count: shots.filter((shot) => shot.execution === execution).length,
     })),
     games: games.map((game) => row(game.label, game.shots)),
-    shotTypes: performance(shotTypes, "type"),
-    turns: performance(turns, "turn"),
+    shotTypes: performance(
+      reportShotGroups(shots).map((g) => row(g.label, g.shots)),
+    ),
+    turns: performance(
+      turns.map((t) =>
+        row(
+          t,
+          shots.filter((s) => s.turn === t),
+        ),
+      ),
+    ),
     misses: reportMisses(event, playerId, charted),
     shotReview: shotReviewStats(shots),
     technical: technicalSummary(shots),
@@ -154,7 +157,7 @@ function taggedGameShots(event: CoachEvent, audience: ReportAudience) {
               ...(firstNames
                 ? { firstName: firstNames.get(shot.playerId) }
                 : {}),
-              type: shot.type ?? "Unspecified",
+              type: reportShotLabel(shot) ?? "Unspecified",
               turn: shot.turn,
               outcome: shot.execution ? outcomeLabel(shot.execution) : null,
               tags,

@@ -5,7 +5,9 @@ import {
 } from "./event-performance";
 import { reportTrends, type TrendHighlights } from "./report-trends";
 import { playerSectionEvidence } from "./player-section-evidence";
-import { difficultyEventShots, difficultyGameShots } from "./event";
+import { difficultyGameShots } from "./event";
+import { analysisEventShots } from "./advanced-analysis";
+import { reportShotGroups } from "./report-shot-types";
 import {
   advancedReport,
   advancedEvidence,
@@ -22,7 +24,7 @@ import { z } from "zod";
 import type { ReportFlag } from "./flagged-shots";
 import type { GameMissList, ReportAnalysis } from "./report-analysis";
 import { reportMisses, type MissAnalysis } from "./report-misses";
-import { currentShots, report, shotTypes, type Shot } from "./model";
+import { currentShots, report, type Shot } from "./model";
 import type { CoachEvent } from "./event";
 import { teamScoreStatistics } from "./score-statistics";
 import { playerReportGames, type ReportGame } from "./report-games";
@@ -187,11 +189,7 @@ export function reportInputs(
   ];
   function build(key: string, title: string, playerId?: string): ReportInput {
     const highlights = reportTrends(event, playerId);
-    const eventPerformance = reportEventPerformance(
-      event,
-      playerId,
-      !!playerId,
-    );
+    const eventPerformance = reportEventPerformance(event, playerId, true);
     const evidence: Evidence[] = [];
     const limitations = [
       "Recorded grades use the provisional 0–5 scale, not a verified Curling Canada benchmark. Zero counts; excluded and ungraded shots do not enter the shooting percentage.",
@@ -213,7 +211,7 @@ export function reportInputs(
         sample,
         confidence: sample < 10 ? "small" : sample < 20 ? "tentative" : "event",
       });
-    const shots = difficultyEventShots(event).filter(
+    const shots = analysisEventShots(event).filter(
       (s) => !playerId || s.playerId === playerId,
     );
     const advanced = advancedReport(event, playerId);
@@ -271,12 +269,8 @@ export function reportInputs(
           ),
         ),
       );
-    shotTypes.forEach((t, i) =>
-      shooting(
-        `type-${i}`,
-        t,
-        shots.filter((s) => s.type === t),
-      ),
+    reportShotGroups(shots).forEach((group) =>
+      shooting(`type-${group.key}`, group.label, group.shots),
     );
     for (const turn of ["CW", "CCW"])
       shooting(

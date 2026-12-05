@@ -5,7 +5,7 @@ import {
   rankedMissReasons,
   recurringMissPairs,
 } from "./report-misses";
-import { relativeDifficulty } from "./event-performance";
+import { relativeDifficulty, reportShotSeries } from "./event-performance";
 import {
   difficultyCaveat,
   difficultyDescription,
@@ -577,18 +577,20 @@ export function reportContent(report: SavedReport) {
       "Index",
       100,
     );
-    const types = [...new Set(points.flatMap((p) => Object.keys(p.byType)))]
+    const types = [
+      ...new Set(points.flatMap((p) => Object.keys(reportShotSeries(p)))),
+    ]
       .flatMap((type) => {
         const measured = points.filter(
-          (p) => (p.byType[type]?.graded ?? 0) > 0,
+          (p) => (reportShotSeries(p)[type]?.graded ?? 0) > 0,
         );
         return measured.length >= 2
           ? [
               {
                 type,
                 change:
-                  measured.at(-1)!.byType[type].percent! -
-                  measured[0].byType[type].percent!,
+                  reportShotSeries(measured.at(-1)!)[type].percent! -
+                  reportShotSeries(measured[0])[type].percent!,
               },
             ]
           : [];
@@ -600,8 +602,8 @@ export function reportContent(report: SavedReport) {
     for (const { type } of types)
       series(
         `${type} across events`,
-        (p) => p.byType[type]?.percent ?? null,
-        (p) => p.byType[type]?.graded ?? 0,
+        (p) => reportShotSeries(p)[type]?.percent ?? null,
+        (p) => reportShotSeries(p)[type]?.graded ?? 0,
       );
   }
   const shots = stats.filter((m) => m.id.startsWith("type-"));

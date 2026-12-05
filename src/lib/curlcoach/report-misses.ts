@@ -1,4 +1,5 @@
-import { shotTypes, turns, type Shot } from "./model";
+import { turns, type Shot } from "./model";
+import { reportShotGroups, reportShotLabel } from "./report-shot-types";
 import type { CoachEvent } from "./event";
 import { analysisEventShots, type AnalysisShot } from "./advanced-analysis";
 import { label, missChoices } from "./enhanced-catalog";
@@ -17,7 +18,10 @@ type MissShot = Shot &
   Partial<
     Pick<
       AnalysisShot,
-      "resultObservations" | "observedMisses" | "additionalDeficiencies"
+      | "resultObservations"
+      | "observedMisses"
+      | "additionalDeficiencies"
+      | "shotSubtype"
     >
   >;
 const eligible = <T extends Shot>(shots: T[]) =>
@@ -101,9 +105,10 @@ export function shotReviewStats(shots: MissShot[]) {
     const labels = taggedMissLabels(shot);
     if (!labels.length) continue;
     recordReasons(reasons, labels);
-    if (shot.type)
+    const type = reportShotLabel(shot);
+    if (type)
       recordReasons(
-        (missPatternsByShot[shot.type] ??= { tagged: 0, counts: {} }),
+        (missPatternsByShot[type] ??= { tagged: 0, counts: {} }),
         labels,
       );
   }
@@ -193,12 +198,11 @@ export function reportMisses(
       tag: c.tag,
       ...drills[c.tag],
       target:
-        shotTypes
-          .map((type) => ({
-            type,
-            n: misses.filter(
-              (s) => s.type === type && taggedMissLabels(s).includes(c.tag),
-            ).length,
+        reportShotGroups(misses)
+          .map((group) => ({
+            type: group.label,
+            n: group.shots.filter((s) => taggedMissLabels(s).includes(c.tag))
+              .length,
           }))
           .filter((r) => r.n > 0)
           .sort((a, b) => b.n - a.n)[0]?.type ?? "the charted shot types",
@@ -211,13 +215,8 @@ export function reportMisses(
     categories,
     untaggedPercent: pct(misses.length - tagged, misses.length),
     focus,
-    byShot: shotTypes
-      .map((t) =>
-        row(
-          t,
-          shots.filter((s) => s.type === t),
-        ),
-      )
+    byShot: reportShotGroups(shots)
+      .map((group) => row(group.label, group.shots))
       .filter((r) => r.attempts),
     byTurn: turns
       .map((t) =>

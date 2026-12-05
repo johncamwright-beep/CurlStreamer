@@ -1,4 +1,5 @@
 import type { AnalysisShot } from "./advanced-analysis";
+import { reportShotLabel } from "./report-shot-types";
 import { difficultyIdentity, difficultyLabels } from "./difficulty";
 import type { CoachGame } from "./event";
 import { catalogue, label } from "./enhanced-catalog";
@@ -8,14 +9,18 @@ import { rockNumber } from "./lineup";
 import type { StandaloneReview } from "./standalone-review";
 
 export type ShotMetric = { label: string; value: string };
-export function flagShotMetrics(shot: AnalysisShot): ShotMetric[] {
+export function flagShotMetrics(
+  shot: AnalysisShot,
+  combineSubtype = false,
+): ShotMetric[] {
   const metrics: ShotMetric[] = [];
   function add(label: string, value: string | undefined | null) {
     if (value) metrics.push({ label, value });
   }
-  add("Shot", shot.type);
+  add("Shot", combineSubtype ? reportShotLabel(shot) : shot.type);
   add("Position", shot.position);
-  add("Subtype", subtypeFor(shot.type, shot.shotSubtype)?.name);
+  if (!combineSubtype)
+    add("Subtype", subtypeFor(shot.type, shot.shotSubtype)?.name);
   add("Called weight", weightLabels[shot.intendedWeight ?? ""]);
   add("Observed destination", weightLabels[shot.observedDestination ?? ""]);
   add(
@@ -57,7 +62,7 @@ export function reportShotMetrics(
   end: number | null,
   shot?: AnalysisShot,
 ): ShotMetric[] {
-  const metrics = shot ? flagShotMetrics(shot) : [];
+  const metrics = shot ? flagShotMetrics(shot, true) : [];
   if (end !== null) {
     const prior = game.ends
       .filter((e) => e.end < end)

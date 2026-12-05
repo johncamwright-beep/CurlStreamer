@@ -6,6 +6,7 @@ import type { Evidence } from "./reports";
 import { playerEventStats } from "./player-event-stats";
 import { technicalSummary } from "./technical";
 import { shotReviewStats } from "./report-misses";
+import { reportShotGroups } from "./report-shot-types";
 
 export const MIN_BASELINE_SHOTS = 1;
 /** Same shot-weighted season reference for every event/game in the comparison. */
@@ -27,6 +28,7 @@ export function relativeDifficulty(
 export type PerformanceMeasure = {
   percent: number | null;
   graded: number;
+  attempts?: number;
 };
 export type BaselineMetrics = {
   routinePercent: number | null;
@@ -121,9 +123,20 @@ function shootingByType(shots: AnalysisShot[]) {
   );
 }
 
+function shootingByReportShot(
+  shots: AnalysisShot[],
+): Record<string, PerformanceMeasure> {
+  return Object.fromEntries(
+    reportShotGroups(shots.filter((s) => !s.excluded)).map((group) => [
+      group.label,
+      { ...measure(group.shots), attempts: group.shots.length },
+    ]),
+  );
+}
+
 export function playerPeriodStats(
   shots: AnalysisShot[],
-  byType = shootingByType(shots),
+  byType = shootingByReportShot(shots),
 ) {
   return {
     ...playerEventStats(shots),
@@ -220,6 +233,7 @@ export function eventPerformance(
   playerId?: string,
   currentEventId?: string,
   includePeriodStats = false,
+  groupShotsBy: "type" | "subtype" = "type",
 ): EventPerformance {
   const unique = [...new Map(events.map((e) => [e.id, e])).values()];
   const ordered = unique
@@ -254,7 +268,10 @@ export function eventPerformance(
           )
         : [];
       const history = previous.flatMap((past) => past.shots);
-      const byType = shootingByType(shots);
+      const byType =
+        groupShotsBy === "subtype"
+          ? shootingByReportShot(shots)
+          : shootingByType(shots);
       const seasonDifficulty = average(
         rated(
           ordered
@@ -276,7 +293,12 @@ export function eventPerformance(
         baselineEvents: previous.length,
         ...measure(shots),
         ...(includePeriodStats
-          ? { playerStats: playerPeriodStats(shots, byType) }
+          ? {
+              playerStats: playerPeriodStats(
+                shots,
+                groupShotsBy === "subtype" ? byType : undefined,
+              ),
+            }
           : {}),
         ...baselineMetrics(shots, history),
         seasonDifficulty,
@@ -322,6 +344,7 @@ export function reportEventPerformance(
   event: CoachEvent,
   playerId?: string,
   includePeriodStats = false,
+  groupShotsBy: "type" | "subtype" = "type",
 ) {
   const date = eventDate(event);
   const history = (event.performanceHistory ?? []).filter((past) => {
@@ -342,6 +365,7 @@ export function reportEventPerformance(
     playerId,
     event.id,
     includePeriodStats,
+    groupShotsBy,
   );
 }
 export function performanceEvidence(performance: EventPerformance): Evidence[] {
@@ -385,9 +409,13 @@ export function performanceEvidence(performance: EventPerformance): Evidence[] {
         .join("; "),
       points.reduce((n, p) => n + p.graded, 0),
     );
-    const changes = shotTypes
+    const changes = [
+      ...new Set(points.flatMap((p) => Object.keys(reportShotSeries(p)))),
+    ]
       .flatMap((type) => {
-        const measured = points.filter((p) => p.byType[type].graded >= 5);
+        const measured = points.filter(
+          (p) => (reportShotSeries(p)[type]?.graded ?? 0) >= 5,
+        );
         if (measured.length < 2) return [];
         const first = measured[0],
           last = measured.at(-1)!;
@@ -395,7 +423,9 @@ export function performanceEvidence(performance: EventPerformance): Evidence[] {
           {
             type,
             measured,
-            change: last.byType[type].percent! - first.byType[type].percent!,
+            change:
+              reportShotSeries(last)[type].percent! -
+              reportShotSeries(first)[type].percent!,
           },
         ];
       })
@@ -408,12 +438,21 @@ export function performanceEvidence(performance: EventPerformance): Evidence[] {
         change.measured
           .map(
             (p) =>
-              `${p.date ?? p.name}: ${pct(p.byType[change.type].percent)} (${p.byType[change.type].graded} graded)`,
+              `${p.date ?? p.name}: ${pct(reportShotSeries(p)[change.type].percent)} (${reportShotSeries(p)[change.type].graded} graded)`,
           )
           .join("; ") +
           `; first-to-last change ${change.change.toFixed(1)} percentage points. Descriptive, not causal; shot mix may differ.`,
-        Math.min(...change.measured.map((p) => p.byType[change.type].graded)),
+        Math.min(
+          ...change.measured.map(
+            (p) => reportShotSeries(p)[change.type].graded,
+          ),
+        ),
       );
   }
   return evidence;
+}
+
+// Saved reports from before per-period statistics only have parent totals.
+export function reportShotSeries(point: EventPerformancePoint) {
+  return point.playerStats?.byType ?? point.byType;
 }

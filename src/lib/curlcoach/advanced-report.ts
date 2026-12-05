@@ -8,6 +8,7 @@ import {
   type Supplement,
 } from "./enhanced-catalog";
 import { shotSubtypes, weightLabels, resultLabels } from "./shot-subtypes";
+import { reportShotLabel } from "./report-shot-types";
 import {
   difficultyIdentity,
   difficultySummary,
@@ -265,14 +266,20 @@ export function advancedReport(
   const subtypes = addGroup("Shot subtype performance");
   for (const subtype of shotSubtypes) {
     const pool = validRows.filter(
-      (r) => value(r, "shotSubtype") === subtype.id,
+      (r) =>
+        r.shot.type === subtype.standard &&
+        value(r, "shotSubtype") === subtype.id,
     );
     if (!pool.length) continue;
+    const shotLabel = reportShotLabel({
+      type: pool[0].shot.type,
+      shotSubtype: subtype.id,
+    });
     const stats = report(pool.map((r) => r.shot));
     add(
       subtypes,
       `subtype-${subtype.id}`,
-      `${subtype.name}: shooting`,
+      `${shotLabel}: shooting`,
       pool.reduce((n, r) => n + (r.shot.grade ?? 0), 0),
       5 * stats.scored,
       "points",
@@ -282,7 +289,7 @@ export function advancedReport(
     add(
       subtypes,
       `execution-${subtype.id}`,
-      `${subtype.name}: Partial / Limited / Miss outcomes`,
+      `${shotLabel}: Partial / Limited / Miss outcomes`,
       classified.filter((r) => r.shot.execution !== "Make").length,
       classified.length,
     );
@@ -290,7 +297,7 @@ export function advancedReport(
     if (d.classified)
       subtypes.push({
         id: `${prefix}-difficulty-${subtype.id}`,
-        label: `${subtype.name}: difficulty context`,
+        label: `${shotLabel}: difficulty context`,
         value: `Actual ${d.actual!.toFixed(1)}%; expected ${d.expected!.toFixed(1)}%; easy-shot equivalent ${formatEasyShotIndex(d)}; ${d.classified} classified of ${d.eligible} graded; mix ${d.mix.map((m) => `${m.level}: ${m.count}`).join(", ")}. Provisional illustrative expectations.`,
         sample: d.classified,
         confidence:
@@ -301,7 +308,7 @@ export function advancedReport(
               : "event",
       });
     distribution(
-      `${subtype.name} results`,
+      `${shotLabel} results`,
       "resultObservations",
       resultLabels,
       pool,

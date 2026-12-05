@@ -1,6 +1,7 @@
 import { standaloneReviewVideo } from "./standalone-review";
 import { z } from "zod";
 import { analysisGameShots } from "./advanced-analysis";
+import { reportShotLabel } from "./report-shot-types";
 import {
   reportShotMetrics,
   linkedFlagShot,
@@ -76,7 +77,7 @@ export function reportFlags(
           end: shot.end,
           stone: rockNumber(shot),
           metrics: reportShotMetrics(game, shot.end, shot),
-          type: shot.type ?? "Shot",
+          type: reportShotLabel(shot) ?? "Shot",
           note: shot.note,
           flagDetails: shot.flagDetails,
           url: reviewLink(shot.videoReview) ?? recordingLink(shot.videoReview),
@@ -108,9 +109,10 @@ export function reportFlags(
               },
             }),
             type:
-              review.flagDetails?.hasVideo === false
+              (shot && reportShotLabel(shot)) ??
+              (review.flagDetails?.hasVideo === false
                 ? "Coaching note"
-                : "Video review",
+                : "Video review"),
             note: review.note,
             flagDetails: review.flagDetails,
             url: reviewLink(video) ?? recordingLink(video),

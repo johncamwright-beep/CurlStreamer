@@ -76,13 +76,11 @@ for (const width of [1920, 960, 390]) {
       const image = logoBounds!;
       const rail = railBounds!;
       // These relationships protect the visible layout, independently of CSS choices.
-      expect(score.x + score.width).toBeLessThan(image.x);
-      expect(score.width).toBeLessThan(rail.width * 0.85);
-      expect(
-        Math.abs(score.y + score.height / 2 - image.y - image.height / 2),
-      ).toBeLessThan(1);
-      if (containMedia) expect(image.height).toBeLessThan(score.height * 0.7);
-      else expect(Math.abs(score.height - image.height)).toBeLessThan(1);
+      expect(rail.width / width).toBeCloseTo(0.28, 2);
+      expect(score.width).toBeGreaterThan(rail.width * 0.9);
+      expect(image.y).toBeGreaterThan(schedule.y + schedule.height);
+      expect(image.x + image.width).toBeLessThanOrEqual(rail.x + rail.width);
+      expect(image.y + image.height).toBeLessThanOrEqual(rail.y + rail.height);
       expect(schedule.y).toBeGreaterThanOrEqual(score.y + score.height);
       expect(schedule.y - score.y - score.height).toBeLessThan(width * 0.006);
       expect(Math.abs(schedule.x - score.x)).toBeLessThan(1);

@@ -88,13 +88,13 @@ test("switches full widescreen to cropped portrait and back with aligned readabl
   await expect(first.locator("img")).toHaveCSS("object-fit", "cover");
   const p = (await first.boundingBox())!,
     q = (await second.boundingBox())!;
-  expect(p.width / p.height).toBeCloseTo(9 / 16, 2);
+  expect(p.width / p.height).toBeCloseTo(0.64, 2);
   expect(p.x + p.width).toBeCloseTo(q.x, 0);
   const score = page.getByTestId("broadcast-scoreboard");
   const logo = page.getByRole("img", { name: "Team Benning logo" });
   const s = (await score.boundingBox())!,
     l = (await logo.boundingBox())!;
-  expect(s.y + s.height / 2).toBeCloseTo(l.y + l.height / 2, 0);
+  expect(l.y).toBeGreaterThan(s.y + s.height);
   expect(l.height).toBeLessThan(s.height * 0.7);
   const away = (await score
     .getByText("Team Test", { exact: true })
@@ -103,7 +103,7 @@ test("switches full widescreen to cropped portrait and back with aligned readabl
   await expect(score).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(score).toHaveCSS("border-top-color", "rgb(25, 207, 227)");
   await expect(logo).toHaveCSS("object-fit", "contain");
-  await page.locator(".broadcast-rail-heading").screenshot({
+  await score.screenshot({
     path: info.outputPath("scoreboard.png"),
   });
   await page.screenshot({

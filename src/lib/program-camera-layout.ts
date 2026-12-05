@@ -1,6 +1,9 @@
 /** Frame geometry stays in the renderer; no source metadata enters game state. */
 export const portraitCameraAspect = 9 / 16;
 export const landscapeCameraAspect = 16 / 9;
+export const splitCameraDeckFraction = 0.72;
+export const splitCameraAspect =
+  (landscapeCameraAspect * splitCameraDeckFraction) / 2;
 
 export function cameraAspect(width: number, height: number) {
   return Number.isFinite(width) &&
@@ -31,7 +34,17 @@ export function programCameraLayout(
       : ratios.every((ratio) => ratio > 1)
         ? "stacked"
         : "columns";
-  const canvasAspect = 16 / 9;
+  if (mode === "columns" && ratios.every((ratio) => ratio <= 1)) {
+    return {
+      mode,
+      deckFraction: splitCameraDeckFraction,
+      cells: [
+        { left: "0%", top: "0%", width: "50%", height: "100%" },
+        { left: "50%", top: "0%", width: "50%", height: "100%" },
+      ],
+    };
+  }
+  const canvasAspect = landscapeCameraAspect;
   // Keep at least 30% for the score/sponsor rail; cameras use the full height
   // wherever their complete frames fit. No outer inset or inter-camera gap.
   const deckFraction = !ratios.length
@@ -50,15 +63,13 @@ export function programCameraLayout(
     const cellHeight = mode === "stacked" ? 1 / 2 : 1;
     const cellWidth =
       mode === "columns"
-        ? ratios.every((r) => r <= 1)
-          ? (width * ratio) / ratios.reduce((sum, r) => sum + r, 0)
-          : ratio <= 1
-            ? Math.min(ratio, width / 2)
-            : width -
-              Math.min(
-                ratios.find((r) => r <= 1)!,
-                width / 2,
-              )
+        ? ratio <= 1
+          ? Math.min(ratio, width / 2)
+          : width -
+            Math.min(
+              ratios.find((r) => r <= 1)!,
+              width / 2,
+            )
         : width;
     const height = Math.min(cellHeight, cellWidth / ratio);
     const frameWidth = height * ratio;

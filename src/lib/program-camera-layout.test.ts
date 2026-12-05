@@ -58,9 +58,9 @@ describe("full-frame program geometry", () => {
       { left: "0%", top: "50%", width: "100%", height: "50%" },
     ]);
   });
-  it("gives portrait feeds the full height and only the width they need", () => {
+  it("allocates two equal full-height panes and a 28% information panel", () => {
     const layout = programCameraLayout([9 / 16, 9 / 16]);
-    expect(layout.deckFraction).toBe(0.6328125);
+    expect(layout.deckFraction).toBe(0.72);
     expect(layout.cells).toEqual([
       { left: "0%", top: "0%", width: "50%", height: "100%" },
       { left: "50%", top: "0%", width: "50%", height: "100%" },

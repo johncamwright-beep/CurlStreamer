@@ -347,7 +347,7 @@ test("operator layout changes crop and restore live IP frames without replacing 
   }
   const first = (await panel(page, roles[0]).boundingBox())!;
   const second = (await panel(page, roles[1]).boundingBox())!;
-  expect(first.width / first.height).toBeCloseTo(9 / 16, 2);
+  expect(first.width / first.height).toBeCloseTo(0.64, 2);
   expect(first.x + first.width).toBeCloseTo(second.x, 1);
   await verifySponsor(page);
   const before = fixture.frameRequests.length;
@@ -571,7 +571,7 @@ test("portrait program feeds touch and use the complete canvas height", async ({
   for (const frame of frames) {
     expect(frame!.y).toBeCloseTo(program.y, 1);
     expect(frame!.height).toBeCloseTo(program.height, 1);
-    expect(frame!.width / frame!.height).toBeCloseTo(9 / 16, 3);
+    expect(frame!.width / program.width).toBeCloseTo(0.36, 3);
   }
   expect(frames[0]!.x).toBeCloseTo(program.x, 1);
   expect(frames[0]!.x + frames[0]!.width).toBeCloseTo(frames[1]!.x, 1);
@@ -708,7 +708,7 @@ test("portrait zoom-out reveals the full IP image with black bands and preserves
     (value) => value.cameraRole === "camera-home",
   ).length;
   fixture.sources["camera-home"].zoom = 0.3;
-  // A 16:9 image at 0.3x fits inside a 9:16 panel, including both source edges.
+  // At 0.3x both edges of the 16:9 source fit inside the wider split pane.
   await expect
     .poll(async () => {
       const image = await camera.boundingBox();

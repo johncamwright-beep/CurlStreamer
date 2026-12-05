@@ -52,16 +52,15 @@ const css = fs.readFileSync(
 );
 
 describe("1920x1080 broadcast video layout", () => {
-  it("aligns two equal cameras near the left safe edge with a larger rail", () => {
+  it("gives two equal cameras 72 percent of the broadcast width", () => {
     const markup = renderToStaticMarkup(
       <BroadcastCanvas game={game("split")} />,
     );
 
     expect(markup).toContain('data-camera-count="2"');
     expect(markup.match(/broadcast-camera-panel/g)).toHaveLength(2);
-    expect(css).toMatch(
-      /grid-template-columns: minmax\(0, 63\.8fr\) minmax\(0, 36\.2fr\)/,
-    );
+    expect(markup).toContain('data-camera-layout="columns"');
+    expect(markup).toContain("minmax(0, 0.72fr)");
     expect(css).toMatch(/\.broadcast-program-layout[^}]*gap: 0\.8cqw/);
     expect(css).toMatch(
       /\[data-camera-count="2"\][\s\S]*grid-template-columns: repeat\(2, max-content\)/,
@@ -71,7 +70,7 @@ describe("1920x1080 broadcast video layout", () => {
     );
   });
 
-  it("keeps every panel exactly 9:16 and safely inside the program", () => {
+  it("keeps portrait camera defaults and bounds the program panes", () => {
     expect(css).toMatch(/\.portrait-camera-panel[\s\S]*aspect-ratio: 9 \/ 16/);
     expect(css).toMatch(/\.portrait-camera-panel[\s\S]*overflow: hidden/);
     expect(css).toMatch(/\.broadcast-camera-panel \{\s*height: 100%/);
@@ -129,7 +128,7 @@ describe("1920x1080 broadcast video layout", () => {
     // Preserve broadcast readability at 1080p while scaling proportionally in previews.
     expect((padding * 1920) / 100).toBeCloseTo(0, 1);
     expect((teamSize * 1920) / 100).toBeCloseTo(38.4, 1);
-    expect((scoreSize * 1920) / 100).toBeCloseTo(57.6, 1);
+    expect((scoreSize * 1920) / 100).toBeCloseTo(82.56, 1);
     expect((padding * 960) / 100).toBeCloseTo(0, 1);
     expect(scoreSize).toBeGreaterThan(teamSize);
     expect(css).toMatch(/\.sponsor-frame-bounds-sidebar[\s\S]*flex: 1 1 auto/);

@@ -49,6 +49,7 @@ import {
 import {
   landscapeCameraAspect,
   portraitCameraAspect,
+  splitCameraAspect,
   retainedCameraAspect,
 } from "../program-camera-layout";
 
@@ -93,14 +94,14 @@ function CameraVideo({
   onAspect,
   zoom = 1,
   pan = 0,
-  portrait = false,
+  portraitAspect,
   delayMs = 0,
 }: {
   state: CameraState;
   onAspect: (aspect: number) => void;
   zoom?: number;
   pan?: number;
-  portrait?: boolean;
+  portraitAspect?: number;
   delayMs?: number;
 }) {
   const canvasHost = useRef<HTMLDivElement>(null);
@@ -129,7 +130,7 @@ function CameraVideo({
       // Size the complete image before the slot clips it. Scaling a canvas
       // that is already portrait-cropped cannot reveal the sides of the rings.
       const aspect = state.aspect ?? canvas.width / canvas.height;
-      const ratio = portrait ? aspect / portraitCameraAspect : 1;
+      const ratio = portraitAspect && aspect > 1 ? aspect / portraitAspect : 1;
       const width = zoom * Math.max(1, ratio);
       const height = zoom * Math.max(1, 1 / ratio);
       canvas.style.width = `${width * 100}%`;
@@ -144,7 +145,7 @@ function CameraVideo({
       canvas.style.top = "";
       canvas.style.transform = zoom === 1 ? "" : `scale(${zoom})`;
     }
-  }, [state.canvas, state.aspect, zoom, pan, portrait]);
+  }, [state.canvas, state.aspect, zoom, pan, portraitAspect]);
   return (
     <>
       {state.canvas ? (
@@ -539,7 +540,13 @@ function ProgramRenderer() {
           <CameraVideo
             state={cameras[role]}
             delayMs={sync.cameraDelayMs}
-            portrait={game.programCameraMode === "portrait"}
+            portraitAspect={
+              game.programCameraMode === "portrait"
+                ? game.layout === "split"
+                  ? splitCameraAspect
+                  : portraitCameraAspect
+                : undefined
+            }
             pan={
               game.programCameraMode === "portrait"
                 ? (game.cameraPan?.[role] ?? 0)

@@ -8,10 +8,12 @@ export function Scoreboard({
   game,
   compact = false,
   broadcast = false,
+  eventTitle,
 }: {
   game: GameState | BroadcastGame;
   compact?: boolean;
   broadcast?: boolean;
+  eventTitle?: string;
 }) {
   const s = "score" in game ? { ...game.score, ends: [] } : deriveScore(game);
   return (
@@ -20,6 +22,11 @@ export function Scoreboard({
       className={`${compact ? "rounded-xl bg-slate-950/90 p-3" : "panel"} ${broadcast ? "broadcast-scoreboard" : ""}`}
     >
       <div className="flex items-center justify-between">
+        {broadcast && eventTitle && (
+          <h1 className="broadcast-event-title" title={eventTitle}>
+            {eventTitle}
+          </h1>
+        )}
         <span className="text-xs font-bold tracking-widest text-cyan-300">
           END {s.currentEnd}
         </span>

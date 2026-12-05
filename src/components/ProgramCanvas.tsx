@@ -10,6 +10,7 @@ import type { ConnectionDiagnostic } from "@/lib/providers/connection-diagnostic
 import { formatBroadcastRailTitle } from "@/lib/game-title";
 import { cameraIsShown } from "@/lib/camera-layout";
 import {
+  landscapeCameraAspect,
   portraitCameraAspect,
   programCameraLayout,
 } from "@/lib/program-camera-layout";
@@ -55,12 +56,18 @@ export function ProgramComposition({
   const arranged =
     containMedia ||
     (game.programCameraMode && game.programCameraMode !== "auto");
+  const useCameraLayout = arranged || composition.mode === "columns";
   const camera = (role: ProgramCameraRole, index: number) => (
     <div
       data-testid={`camera-panel-${role}`}
-      data-crop={game.programCameraMode === "portrait" ? "portrait" : undefined}
+      data-crop={
+        game.programCameraMode === "portrait" &&
+        (cameraAspects?.[role] ?? landscapeCameraAspect) > 1
+          ? "portrait"
+          : undefined
+      }
       style={
-        arranged
+        useCameraLayout
           ? {
               position: "absolute",
               aspectRatio: "auto",
@@ -131,9 +138,10 @@ export function ProgramComposition({
     >
       <div
         className="broadcast-program-layout absolute inset-[3%]"
-        data-camera-layout={arranged ? composition.mode : undefined}
+        data-camera-layout={useCameraLayout ? composition.mode : undefined}
+        data-contain-media={arranged || undefined}
         style={
-          arranged
+          useCameraLayout
             ? {
                 gridTemplateColumns: composition.deckFraction
                   ? `minmax(0, ${composition.deckFraction}fr) minmax(0, ${1 - composition.deckFraction}fr)`
@@ -178,14 +186,7 @@ export function ProgramComposition({
           data-testid="program-side-rail"
           className="broadcast-information-rail flex min-w-0 flex-col rounded-2xl border border-white/10 bg-slate-950/45"
         >
-          <div className="broadcast-rail-heading">
-            <Scoreboard game={game} compact broadcast />
-            <TeamLogo
-              teamName={game.config.homeName}
-              imageUrl={game.config.homeLogoUrl}
-              className="broadcast-team-logo"
-            />
-          </div>
+          <Scoreboard game={game} compact broadcast eventTitle={eventTitle} />
           {scheduleLabel && (
             <p
               data-testid="broadcast-schedule"
@@ -193,11 +194,6 @@ export function ProgramComposition({
             >
               {scheduleLabel}
             </p>
-          )}
-          {eventTitle && (
-            <h1 className="mt-[.6cqw] text-[1.75cqw] font-black leading-tight">
-              {eventTitle}
-            </h1>
           )}
           {m.active &&
             (m.style === "fullscreen" || !cameraCount) &&
@@ -209,10 +205,7 @@ export function ProgramComposition({
                 teamName={game.config.homeName}
               />
             )}
-          <div
-            className="broadcast-brand-panel relative mt-auto w-full shrink-0 overflow-hidden"
-            style={{ aspectRatio: "4 / 1" }}
-          >
+          <div className="broadcast-brand-panel relative mt-auto w-full shrink-0 overflow-hidden">
             {/* Exclude only the source asset's transparent margins. */}
             <svg
               viewBox="35 79 1558 340"
@@ -226,6 +219,11 @@ export function ProgramComposition({
                 height="500"
               />
             </svg>
+            <TeamLogo
+              teamName={game.config.homeName}
+              imageUrl={game.config.homeLogoUrl}
+              className="broadcast-team-logo"
+            />
           </div>
           {showStatus && (
             <div

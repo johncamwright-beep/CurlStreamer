@@ -332,6 +332,75 @@ describe("team schedule timezone boundary", () => {
     },
   );
 
+  it("creates an If Qualified slot without a participant or YouTube reservation", async () => {
+    const response = await POST(
+      request("createGame", "2026-10-20", "18:30", {
+        ...config,
+        playoffRound: "Semifinal",
+        youtubeEnabled: true,
+      }),
+    );
+    expect(response.status).toBe(201);
+    expect(mocks.createScheduledTeamGame).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ opponentId: null, eventId }),
+      expect.objectContaining({
+        homeName: "If Qualified",
+        playoffRound: "Semifinal",
+        playoffConfirmed: false,
+        youtubeEnabled: false,
+      }),
+      expect.anything(),
+    );
+    expect(mocks.provisionScheduledYouTubeBroadcast).not.toHaveBeenCalled();
+  });
+  it("confirms the same playoff slot, restores the team and provisions YouTube", async () => {
+    const hierarchy = await mocks.loadTeamHierarchyData();
+    hierarchy.games[0].config = {
+      ...config,
+      homeName: "If Qualified",
+      playoffRound: "Final",
+      playoffConfirmed: false,
+    };
+    mocks.provisionScheduledYouTubeBroadcast.mockResolvedValue({
+      status: "ready",
+    });
+    const response = await POST(
+      request("updateGame", "2026-10-20", "18:30", {
+        ...config,
+        playoffRound: "Final",
+        playoffConfirmed: true,
+        youtubeEnabled: true,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.updateScheduledTeamGame).toHaveBeenCalledWith(
+      expect.anything(),
+      gameId,
+      expect.anything(),
+      expect.objectContaining({
+        homeName: "Rocks",
+        playoffRound: "Final",
+        playoffConfirmed: true,
+        youtubeEnabled: true,
+      }),
+    );
+    expect(mocks.createScheduledTeamGame).not.toHaveBeenCalled();
+    expect(mocks.provisionScheduledYouTubeBroadcast).toHaveBeenCalledOnce();
+  });
+  it("rejects unknown playoff rounds", async () => {
+    expect(
+      (
+        await POST(
+          request("createGame", "2026-10-20", "18:30", {
+            ...config,
+            playoffRound: "bogus",
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(mocks.createScheduledTeamGame).not.toHaveBeenCalled();
+  });
   it("preserves the later fall-back instant on an unchanged edit", async () => {
     const response = await POST(request("updateGame", "2026-11-01", "01:30"));
 

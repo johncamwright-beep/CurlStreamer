@@ -1,3 +1,4 @@
+import { isConditionalPlayoff, playoffRounds } from "@/lib/playoffs";
 import { loadStandaloneReviews } from "./standalone-reviews";
 import { opponentSeasonSchema } from "@/lib/opponent-seasons";
 import { readGameCompletionSummary } from "@/lib/game-completion";
@@ -137,9 +138,16 @@ export async function loadProductionStreamerEvent(
         game_status: z.string(),
         scheduled_start: z.string().nullable().optional(),
         timezone: z.string().nullable().optional(),
+        config: z
+          .object({
+            playoffRound: z.enum(playoffRounds).nullish(),
+            playoffConfirmed: z.boolean().optional(),
+          })
+          .optional(),
       }),
     )
     .parse(games.value)
+    .filter((game) => !isConditionalPlayoff(game.config ?? {}))
     .filter((g) => g.game_status !== "deleted")
     .map((g) => ({
       ...g,
@@ -214,6 +222,8 @@ export async function loadProductionStreamerEvent(
         game_label: z.string().nullable(),
         game_status: z.string(),
         config: z.object({
+          playoffRound: z.enum(playoffRounds).nullish(),
+          playoffConfirmed: z.boolean().optional(),
           eventName: z.string(),
           homeName: z.string(),
           awayName: z.string(),
@@ -227,6 +237,7 @@ export async function loadProductionStreamerEvent(
       }),
     )
     .parse(games.value)
+    .filter((game) => !isConditionalPlayoff(game.config ?? {}))
     .filter(
       (game) =>
         (seasonId

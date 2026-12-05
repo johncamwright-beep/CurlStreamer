@@ -1,3 +1,4 @@
+import { isConditionalPlayoff } from "@/lib/playoffs";
 import { EventDeletionControl } from "@/components/EventDeletionControl";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -101,6 +102,8 @@ export default async function EventPage({
             ) : (
               games.map((game) => {
                 const title = formatCanonicalGameTitle({
+                  playoffRound: game.config.playoffRound,
+                  playoffConfirmed: game.config.playoffConfirmed,
                   homeName: game.config.homeName,
                   awayName: game.opponentId ? game.config.awayName : null,
                   eventName: game.config.eventName,
@@ -131,7 +134,16 @@ export default async function EventPage({
                           : game.completionResult?.label}
                       </p>
                     )}
-                    {game.status === "completed" ? (
+                    {isConditionalPlayoff(game.config) ? (
+                      data.role !== "viewer" && (
+                        <Link
+                          className="btn-secondary mt-3 inline-flex"
+                          href={`/games/${game.id}/edit`}
+                        >
+                          Edit playoff game
+                        </Link>
+                      )
+                    ) : game.status === "completed" ? (
                       <Link
                         className="btn-secondary mt-3 inline-flex"
                         href={`/games/${game.id}`}

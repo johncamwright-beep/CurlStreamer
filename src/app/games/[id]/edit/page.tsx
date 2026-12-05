@@ -1,3 +1,4 @@
+import { isConditionalPlayoff } from "@/lib/playoffs";
 import "../../new/setup.css";
 import { notFound, redirect } from "next/navigation";
 import { AppNavigation } from "@/components/AppNavigation";
@@ -44,6 +45,8 @@ export default async function EditGamePage({
     ? completedResultReplySchema.safeParse(result.value)
     : null;
   const title = formatCanonicalGameTitle({
+    playoffRound: game.config.playoffRound,
+    playoffConfirmed: game.config.playoffConfirmed,
     homeName: game.config.homeName,
     awayName: game.opponentId ? game.config.awayName : null,
     eventName: game.eventId ? game.config.eventName : null,
@@ -63,7 +66,7 @@ export default async function EditGamePage({
                   game.timezone ?? "UTC",
                 )
               : "Schedule not set",
-            capabilities: completed
+            capabilities: completed || isConditionalPlayoff(game.config)
               ? {
                   control: false,
                   scoring: false,

@@ -578,3 +578,25 @@ it("loads prior same-season report history in the existing authorized hierarchy 
   expect(m.events).toHaveBeenCalledTimes(1);
   expect(m.videos.mock.calls[0][1]).toEqual([gid, prior]);
 });
+
+it("excludes unconfirmed playoff slots from event and season analytics", async () => {
+  const rows = await m.games();
+  rows.value.push({
+    ...rows.value[0],
+    id: "00000000-0000-4000-8000-000000000090",
+    game_status: "active",
+    completion_result: null,
+    config: {
+      ...rows.value[0].config,
+      playoffRound: "Final",
+      playoffConfirmed: false,
+    },
+  });
+  const result = await loadProductionStreamerEvent(
+    eid,
+    undefined,
+    undefined,
+    account,
+  );
+  expect(result.event.games.map((game) => game.id)).toEqual([gid]);
+});

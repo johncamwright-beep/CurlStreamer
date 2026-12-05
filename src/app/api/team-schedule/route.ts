@@ -1,3 +1,4 @@
+import { isConditionalPlayoff } from "@/lib/playoffs";
 import { formatEventGameLabel } from "@/lib/game-title";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -234,6 +235,18 @@ export async function POST(request: Request) {
           : undefined;
       if (body.operation === "updateGame" && !existingGame)
         return hierarchyFailure({ kind: "authorization" });
+      const conditional = isConditionalPlayoff(body.config);
+      if (body.config.playoffRound && !body.eventId)
+        return NextResponse.json(
+          { error: "Choose an event for this playoff game." },
+          { status: 400 },
+        );
+      const playoffConfig = {
+        playoffRound: body.config.playoffRound ?? null,
+        playoffConfirmed: Boolean(
+          body.config.playoffRound && body.config.playoffConfirmed,
+        ),
+      };
       const effectiveTimezone = body.timezone;
       const scheduledStart = localDateTimeToUtc(
         body.scheduledDate,
@@ -248,9 +261,9 @@ export async function POST(request: Request) {
           },
           { status: 400 },
         );
-      let opponentId = body.opponentId;
-      let opponentName = body.opponentName;
-      if (!opponentId && body.opponentName) {
+      let opponentId = conditional ? undefined : body.opponentId;
+      let opponentName = conditional ? undefined : body.opponentName;
+      if (!conditional && !opponentId && body.opponentName) {
         const opponent = await findOrCreateOpponent(user, {
           displayName: body.opponentName!,
         });
@@ -272,6 +285,7 @@ export async function POST(request: Request) {
         const existing = existingGame!;
         const snapshotConfig = {
           ...existing.config,
+          ...playoffConfig,
           eventName: formatEventGameLabel(
             existing.eventId === body.eventId
               ? existing.config.eventName
@@ -279,10 +293,16 @@ export async function POST(request: Request) {
             body.eventId ? body.gameNumber : null,
           ),
           youtubeTitle: body.config.youtubeTitle,
-          youtubeEnabled: body.config.youtubeEnabled,
+          youtubeEnabled: !conditional && body.config.youtubeEnabled,
           youtubeVisibility: body.config.youtubeVisibility,
-          sharedYoutubeWatchUrl: body.config.sharedYoutubeWatchUrl,
-          homeName: existing.config.homeName,
+          sharedYoutubeWatchUrl: conditional
+            ? null
+            : body.config.sharedYoutubeWatchUrl,
+          homeName: conditional
+            ? "If Qualified"
+            : isConditionalPlayoff(existing.config)
+              ? hierarchy.teamName
+              : existing.config.homeName,
           awayName:
             existing.opponentId === (opponentId ?? null)
               ? existing.config.awayName
@@ -331,11 +351,16 @@ export async function POST(request: Request) {
       const gameId = body.gameId ?? randomUUID();
       const config = {
         ...body.config,
+        ...playoffConfig,
+        youtubeEnabled: !conditional && body.config.youtubeEnabled,
+        sharedYoutubeWatchUrl: conditional
+          ? null
+          : body.config.sharedYoutubeWatchUrl,
         eventName: formatEventGameLabel(
           selectedEvent?.name ?? "Single Game",
           body.eventId ? body.gameNumber : null,
         ),
-        homeName: hierarchy.teamName,
+        homeName: conditional ? "If Qualified" : hierarchy.teamName,
         awayName: opponentName ?? "Opponent TBD",
       };
       const state = initialGameState(gameId, config);

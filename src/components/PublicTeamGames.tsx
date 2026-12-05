@@ -1,10 +1,11 @@
 "use client";
+import { playoffTitle, type PlayoffConfig } from "@/lib/playoffs";
 import React, { useEffect, useState } from "react";
 import { activePublicEvent, type PublicEvent } from "@/lib/public-active-event";
 import { youtubeWatchUrlSchema } from "@/lib/youtube-watch";
 import { formatScheduledStart, isIanaTimezone } from "@/lib/team-hierarchy";
 
-export type PublicGame = {
+export type PublicGame = PlayoffConfig & {
   id: string;
   home: string;
   away: string;
@@ -253,27 +254,31 @@ function PublicGameRow({ g }: { g: PublicGame }) {
   return (
     <article id={`game-${g.id}`} className="public-game-row">
       <div className="min-w-0">
-        <strong className="line-clamp-2" title={`${g.home} vs ${g.away}`}>
-          {g.home} vs{" "}
-          {g.opponent_slug &&
-          /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(g.opponent_slug) ? (
-            <a
-              className="inline-flex min-h-11 items-center gap-2 underline"
-              href={`https://${g.opponent_slug}.curlstreamer.app`}
-            >
-              {g.opponent_logo && (
-                <img
-                  src={g.opponent_logo}
-                  alt=""
-                  className="h-6 w-6 object-contain"
-                />
-              )}
-              {g.away}
-            </a>
-          ) : (
-            g.away
-          )}
-        </strong>
+        {playoffTitle(g) ? (
+          <strong className="line-clamp-2">{playoffTitle(g)}</strong>
+        ) : (
+          <strong className="line-clamp-2" title={`${g.home} vs ${g.away}`}>
+            {g.home} vs{" "}
+            {g.opponent_slug &&
+            /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(g.opponent_slug) ? (
+              <a
+                className="inline-flex min-h-11 items-center gap-2 underline"
+                href={`https://${g.opponent_slug}.curlstreamer.app`}
+              >
+                {g.opponent_logo && (
+                  <img
+                    src={g.opponent_logo}
+                    alt=""
+                    className="h-6 w-6 object-contain"
+                  />
+                )}
+                {g.away}
+              </a>
+            ) : (
+              g.away
+            )}
+          </strong>
+        )}
         <p className="truncate">
           {g.event || "Single game"}
           {g.number ? ` · Game ${g.number}` : ""}

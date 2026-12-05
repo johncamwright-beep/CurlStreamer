@@ -803,3 +803,39 @@ test("saving a new opponent adds it to search and leaving TBD restores selection
     config: { awayName: "Team Granite" },
   });
 });
+
+test("playoff slots schedule without an opponent or YouTube", async ({
+  page,
+}) => {
+  await page
+    .getByRole("combobox", { name: "Event", exact: true })
+    .selectOption({ label: "Autumn Club Championship" });
+  await page
+    .getByRole("combobox", { name: "Playoffs", exact: true })
+    .selectOption("Semifinal");
+  await page.locator('input[name="scheduledDate"]').fill("2026-09-12");
+  await page.locator('input[name="scheduledTime"]').fill("18:30");
+  await expect(
+    page.getByRole("combobox", { name: "Opponent", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("heading", { name: "YouTube streaming", exact: true }),
+  ).toHaveCount(0);
+  const payloads: Record<string, any>[] = [];
+  await page.route("**/api/team-schedule", async (route) => {
+    const body = route.request().postDataJSON();
+    payloads.push(body);
+    await route.fulfill({ json: { game: { id: body.gameId } } });
+  });
+  await page
+    .getByRole("button", { name: /Schedule and Create Another/i })
+    .click();
+  await expect(page.locator('input[name="scheduledTime"]')).toHaveValue("");
+  expect(payloads[0].config).toMatchObject({
+    playoffRound: "Semifinal",
+    playoffConfirmed: false,
+    homeName: "If Qualified",
+    youtubeEnabled: false,
+  });
+  expect(payloads[0].opponentId).toBeUndefined();
+});

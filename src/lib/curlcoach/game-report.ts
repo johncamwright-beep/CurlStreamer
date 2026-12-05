@@ -1,4 +1,5 @@
 import type { CoachGame } from "./event";
+import { currentShots } from "./model";
 import { analysisEventShots } from "./advanced-analysis";
 import { playerPeriodStats } from "./event-performance";
 import { reportFlags } from "./flagged-shots";
@@ -8,6 +9,53 @@ import { reportMatrix } from "./report-matrix";
 import type { ReportLayout } from "./report-pdf";
 import { reportPDFFilename } from "./report-filename";
 
+export type GameReportItem = {
+  id: string;
+  eventId: string;
+  label: string;
+  opponent: string;
+  players: { id: string; name: string }[];
+};
+
+function reportRoster(game: CoachGame, ids: string[], includeLineup = false) {
+  const names = new Map(
+    [...(game.roster ?? []), ...(game.state.roster ?? [])].map((p) => [
+      p.id,
+      p.name,
+    ]),
+  );
+  const played = new Set(
+    includeLineup ? [...ids, ...(game.state.lineup ?? [])] : ids,
+  );
+  for (const flag of game.standaloneReviews ?? []) {
+    if (flag.audience === "player" && flag.playerId && flag.playerName) {
+      played.add(flag.playerId);
+      if (!names.has(flag.playerId)) names.set(flag.playerId, flag.playerName);
+    }
+  }
+  return [...names].filter(
+    ([id]) => played.has(id) || (includeLineup && played.size === 0),
+  );
+}
+
+export function gameReportIndex(games: CoachGame[]): GameReportItem[] {
+  return games.flatMap((game) => {
+    const shots = currentShots(game.state.events);
+    if (!shots.length && !game.standaloneReviews?.length) return [];
+    return [
+      {
+        id: game.id,
+        eventId: game.eventId,
+        label: game.label,
+        opponent: game.opponent,
+        players: reportRoster(
+          game,
+          shots.map((s) => s.playerId),
+        ).map(([id, name]) => ({ id, name })),
+      },
+    ];
+  });
+}
 export function gameReportBundle(
   game: CoachGame,
   eventName: string,
@@ -22,23 +70,6 @@ export function gameReportBundle(
     games: [game],
   };
   const shots = analysisEventShots(event);
-  const roster = new Map(
-    [...(game.roster ?? []), ...(game.state.roster ?? [])].map((p) => [
-      p.id,
-      p.name,
-    ]),
-  );
-  const played = new Set([
-    ...shots.map((s) => s.playerId),
-    ...(game.state.lineup ?? []),
-  ]);
-  for (const flag of game.standaloneReviews ?? []) {
-    if (flag.audience === "player" && flag.playerId && flag.playerName) {
-      played.add(flag.playerId);
-      if (!roster.has(flag.playerId))
-        roster.set(flag.playerId, flag.playerName);
-    }
-  }
   const date = game.scheduledStart
     ? new Intl.DateTimeFormat("en-CA", {
         dateStyle: "medium",
@@ -102,11 +133,13 @@ export function gameReportBundle(
     };
   }
   const teamFlags = reportFlags(event, "team");
-  const players = [...roster]
-    .filter(([id]) => played.size === 0 || played.has(id))
-    .map(([id, name]) =>
-      makeReport(id, name, reportFlags(event, { playerId: id }), id),
-    );
+  const players = reportRoster(
+    game,
+    shots.map((s) => s.playerId),
+    true,
+  ).map(([id, name]) =>
+    makeReport(id, name, reportFlags(event, { playerId: id }), id),
+  );
   const team = makeReport("team", "Team game report", teamFlags);
   return {
     matchup,

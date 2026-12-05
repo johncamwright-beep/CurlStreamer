@@ -112,9 +112,9 @@ it("lists completed and unfinished events without generating or exposing report 
   m.games.mockResolvedValue({
     ok: true,
     value: [
-      { event_id: id, game_status: "completed" },
-      { event_id: id, game_status: "deleted" },
-      { event_id: other, game_status: "scheduled" },
+      { id: crypto.randomUUID(), event_id: id, game_status: "completed" },
+      { id: crypto.randomUUID(), event_id: id, game_status: "deleted" },
+      { id: crypto.randomUUID(), event_id: other, game_status: "scheduled" },
     ],
   });
   m.rpc.mockImplementation(async (_name, args) => ({

@@ -1187,11 +1187,20 @@ button {
   display: none;
 }
 .report-event-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   gap: 0.28rem;
   overflow-y: auto;
 }
 .report-library .report-event-list button {
+  flex: none;
+  height: auto;
+  margin: 0;
+  min-width: 0;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
   width: 100%;
   text-align: left;
   min-height: 44px;
@@ -1305,6 +1314,9 @@ button {
   background: #203f55;
   border-color: #42708a;
   color: white;
+}
+.report-viewer .report-periods button {
+  flex: 0 1 auto;
 }
 .report-switcher button:focus-visible,
 .report-event-list button:focus-visible {

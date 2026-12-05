@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { labEnabled } from "@/lib/curlcoach/access";
 import { requireCoachAccount } from "@/lib/curlcoach/production-access";
+import { formatScheduledStart } from "@/lib/team-hierarchy";
 import { listTeamHierarchyGames } from "@/lib/team-hierarchy-service";
 import {
   gameEmailSelection,
@@ -15,6 +16,7 @@ const gameRow = z.object({
   event_id: z.uuid().nullable(),
   game_status: z.string(),
   scheduled_start: z.string().nullish(),
+  schedule_timezone: z.string().nullish(),
   game_number: z.number().nullable(),
   config: z.object({
     eventName: z.string(),
@@ -60,7 +62,12 @@ export async function GET(request: Request) {
           g.config.eventName,
           g.game_number ? "Game " + g.game_number : "",
           g.config.homeName + " vs " + g.config.awayName,
-          g.scheduled_start?.slice(0, 10),
+          g.scheduled_start
+            ? formatScheduledStart(
+                g.scheduled_start,
+                g.schedule_timezone ?? "America/Toronto",
+              )
+            : "",
         ]
           .filter(Boolean)
           .join(" · "),

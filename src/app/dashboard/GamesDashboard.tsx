@@ -44,7 +44,6 @@ export function GamesDashboard({
   broadcasts,
   selectedEvent,
   setupWalkthrough,
-  emailGameReports = false,
 }: {
   account: AccountContext;
   accountLogo?: string | null;
@@ -58,7 +57,6 @@ export function GamesDashboard({
   broadcasts: { available: boolean; sessions: DashboardBroadcast[] };
   selectedEvent?: string;
   setupWalkthrough?: ReactNode;
-  emailGameReports?: boolean;
 }) {
   const membership = account.membership!;
   const administrator = ["owner", "team_admin"].includes(membership.role);
@@ -253,7 +251,6 @@ export function GamesDashboard({
                 seasons={seasons}
                 role={membership.role}
                 administrator={administrator}
-                emailGameReports={emailGameReports}
                 broadcast={sessions.get(game.id)}
                 current={currentGames.has(game)}
               />
@@ -311,7 +308,6 @@ function GameCard({
   seasons,
   role,
   administrator,
-  emailGameReports,
   broadcast,
   current,
 }: {
@@ -321,7 +317,6 @@ function GameCard({
   seasons: SeasonRecord[];
   role: string;
   administrator: boolean;
-  emailGameReports: boolean;
   broadcast?: DashboardBroadcast;
   current: boolean;
 }) {
@@ -524,19 +519,6 @@ function GameCard({
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}
-          {emailGameReports && (
-            <Link
-              className="dashboard-email-reports"
-              prefetch={false}
-              aria-label={"Preview game reports for " + title}
-              href={{
-                pathname: "/shot-tracker/reports",
-                query: { gameId: game.id },
-              }}
-            >
-              Preview reports
-            </Link>
-          )}
         </div>
         {administrator && (
           <GameActionsMenu>

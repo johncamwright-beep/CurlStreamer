@@ -319,7 +319,10 @@ test("game reports preview team and player attachments and send only after recip
   await page.route("**/game-library-fixture*", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: '<div id="root"></div><script>' + libraryJs + "</script>",
+      body:
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script>' +
+        libraryJs +
+        "</script>",
     }),
   );
   await page.goto("/game-library-fixture?gameId=" + game.id);
@@ -333,7 +336,13 @@ test("game reports preview team and player attachments and send only after recip
   ).toBeVisible();
   await page.getByRole("button", { name: "Alex", exact: true }).click();
   await expect(page.getByRole("article", { name: "Alex" })).toBeVisible();
-  await page.getByRole("button", { name: "Link charted shot" }).click();
+  await page.addStyleTag({ content: css });
+  const linkShot = page.getByRole("button", { name: "Link charted shot" });
+  const actionBox = await linkShot.boundingBox();
+  expect(actionBox!.height).toBeGreaterThanOrEqual(44);
+  expect(actionBox!.width).toBeLessThan(180);
+  expect(await page.getByText("Charted shot not linked.").count()).toBe(0);
+  await linkShot.click();
   const choices = page.getByRole("combobox", {
     name: "Charted shot",
     exact: true,

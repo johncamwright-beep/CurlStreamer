@@ -27,6 +27,7 @@ vi.mock("@/lib/providers/team-settings", () => ({
 }));
 vi.mock("@/lib/providers/player-contacts", () => ({ rosterPlayers: () => [] }));
 import { GET, POST } from "./route";
+import { newChartedShotId } from "@/lib/curlcoach/charted-shot-id";
 const gameId = "00000000-0000-4000-8000-000000000001",
   shotId = "00000000-0000-4000-8000-000000000002";
 const body = {
@@ -170,6 +171,59 @@ it("saves standalone team flags without creating attempts and rejects unknown pl
 
 const loadRequest = () =>
   new Request("http://localhost/api/curlcoach/local-review?game=" + gameId);
+
+it("pins a flag saved before the shot and checks the existing shot's player on correction", async () => {
+  const slot = { end: 2, shot: 5 };
+  const draftId = await newChartedShotId(gameId, [], slot);
+  const send = (chartedShotId: string, playerId = "lead") =>
+    POST(
+      new Request("http://localhost/api/curlcoach/local-review", {
+        method: "POST",
+        headers: { origin: "http://localhost" },
+        body: JSON.stringify({
+          ...body,
+          shotId: null,
+          playerId,
+          chartedShotId,
+          review: { ...body.review, audience: "player", shotContext: slot },
+        }),
+      }),
+    );
+  expect(
+    (await send(await newChartedShotId(crypto.randomUUID(), [], slot))).status,
+  ).toBe(409);
+  expect(m.rpc).not.toHaveBeenCalled();
+  const current = {
+    shotId,
+    shot: { playerId: "lead", end: 1, position: "Lead", stone: 1 },
+  };
+  m.load.mockResolvedValue({
+    events: [current],
+    roster: [{ id: "lead" }, { id: "other" }],
+  });
+  expect((await send(draftId)).status).toBe(200);
+  expect(m.rpc).toHaveBeenLastCalledWith(
+    "link_review_to_shot",
+    expect.objectContaining({
+      p_review: body.review.id,
+      p_shot: draftId,
+      p_player: "lead",
+      p_game: gameId,
+    }),
+  );
+  expect((await send(shotId, "other")).status).toBe(409);
+  expect((await send(shotId)).status).toBe(200);
+  expect(m.rpc).toHaveBeenLastCalledWith(
+    "link_review_to_shot",
+    expect.objectContaining({ p_shot: shotId }),
+  );
+  m.rpc
+    .mockResolvedValueOnce({ error: null })
+    .mockResolvedValueOnce({ error: { code: "unavailable" } });
+  expect((await send(shotId)).status).toBe(409);
+  expect((await send(shotId)).status).toBe(200);
+  expect(m.save).not.toHaveBeenCalled();
+});
 
 it("returns the matching game event through the authorized team catalog", async () => {
   const res = await GET(loadRequest());

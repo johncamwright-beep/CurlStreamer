@@ -789,7 +789,7 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
     });
     await page.route("**/api/curlcoach/local-review", async (route) => {
       const body = route.request().postData()!;
-      const { review } = JSON.parse(body);
+      const { review, chartedShotId } = JSON.parse(body);
       requests.push(body);
       committed.set(review.id, {
         id: review.id,
@@ -799,6 +799,7 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
         note: review.notes,
         selectedAt: review.selectedAt,
         shotContext: review.shotContext,
+        linkedShotId: chartedShotId,
       });
       games.get(gameOne)!.standaloneReviews = [...committed.values()];
       if (requests.length === 1) {
@@ -893,6 +894,9 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
       { note: "Review the weight call", shotContext: { end: 4, shot: 5 } },
     ]);
     expect(games.get(gameOne)!.state.events).toHaveLength(1);
+    expect([...committed.values()][0].linkedShotId).toBe(
+      games.get(gameOne)!.state.events[0].shotId,
+    );
     await page
       .getByRole("navigation", { name: "Shot Tracker shortcuts" })
       .getByRole("link", { name: "Analysis", exact: true })

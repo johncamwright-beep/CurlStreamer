@@ -25,10 +25,16 @@ export const localReviewSaveSchema = z
   .object({
     review: localReviewSchema,
     shotId: z.uuid().nullable(),
+    chartedShotId: z.uuid().optional(),
     playerId: z.string().min(1).max(100).optional(),
     expectedRevision: z.number().int().nonnegative(),
   })
   .strict()
+  .refine(
+    ({ chartedShotId, review, shotId }) =>
+      !chartedShotId || (shotId === null && !!review.shotContext),
+    "A charted flag needs its end and rock",
+  )
   .refine(
     ({ review, shotId }) => !review.shotContext || shotId === null,
     "Shot context is only accepted for standalone flags",

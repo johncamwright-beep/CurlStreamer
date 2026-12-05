@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { readFile } from "node:fs/promises";
 
 const gameId = "11111111-1111-4111-8111-111111111111";
+const chartedShotId = "22222222-2222-4222-8222-222222222222";
 const appOrigin = "https://coach.example.test";
 const capturedAt = "2026-11-10T15:00:00.000Z";
 
@@ -23,6 +24,7 @@ async function captureFixture(
         createRoot(document.getElementById('root')).render(
           <form onSubmit={event => {event.preventDefault(); document.body.dataset.graded = 'yes'}}>
             <LocalFlagCapture gameId="${gameId}" defaultPlayerId="alex"
+              getChartedShotId={async () => "${chartedShotId}"}
               buffer={${emptyPhoneBuffer ? "createPreviewBuffer()" : "undefined"}}
               shotContext={{end: 3, shot: 7}}
               players={[{id: 'alex', name: 'Alex'}, {id: 'sam', name: 'Sam'}]}
@@ -191,6 +193,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   const playerFlag = JSON.parse(writes[1]);
   expect(playerFlag).toMatchObject({
     shotId: null,
+    chartedShotId,
     playerId: "alex",
     review: {
       gameId,

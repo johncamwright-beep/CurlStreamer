@@ -322,19 +322,65 @@
 .report-trend circle {
   fill: #087d90;
 }
-.report-practice,
-.report-flag {
+.report-practice {
   display: grid;
   gap: 0.35rem;
 }
+.report-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.125rem 0.8rem;
+  line-height: 1.35;
+}
+.report-flag-body {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.report-flag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.65rem;
+  max-width: 100%;
+}
+.report-flag-actions:empty {
+  display: none;
+}
+.report-flag-actions .btn {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.85rem;
+}
+.report-flag .flag-shot-metrics {
+  gap: 0.125rem 0.8rem;
+  margin: 0.15rem 0;
+  font-size: 0.85rem;
+}
+.report-flag .flag-shot-metrics dt,
+.report-flag .flag-shot-metrics dd {
+  display: inline;
+}
+.report-flag .flag-shot-metrics dt,
+.report-flag-feedback strong {
+  margin-right: 0.3em;
+  color: #526574;
+}
+.report-flag-feedback {
+  margin: 0.125rem 0 0;
+}
 .report-flag + .report-flag {
-  padding-top: 0.85rem;
+  margin-top: -0.4rem;
+  padding-top: 0.4rem;
   border-top: 1px solid #cbd8de;
 }
 .report-flag a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  font-size: 0.85rem;
   justify-self: start;
   color: #087082;
   font-weight: 650;

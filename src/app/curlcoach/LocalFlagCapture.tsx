@@ -24,6 +24,7 @@ export default function LocalFlagCapture({
   players,
   defaultPlayerId,
   shotContext,
+  getChartedShotId,
   onSaved,
   ref,
   buffer,
@@ -32,6 +33,7 @@ export default function LocalFlagCapture({
   players: readonly { id: string; name: string }[];
   defaultPlayerId: string;
   shotContext: StandaloneShotContext;
+  getChartedShotId: () => Promise<string>;
   onSaved: () => void;
   ref?: Ref<LocalFlagHandle>;
   buffer?: PreviewBuffer;
@@ -89,38 +91,38 @@ export default function LocalFlagCapture({
     setSaving(true);
     setLocked(true);
     setStatus("Saving flag…");
-    const now = new Date().toISOString();
-    payload.current ??= JSON.stringify({
-      review: {
-        version: 1,
-        id: crypto.randomUUID(),
-        gameId,
-        audience,
-        notes: note,
-        flagDetails: { ...details, hasVideo: !!start },
-        selectedAt: start?.selectedAt ?? now,
-        capturedAt: start?.capturedAt ?? now,
-        timingEstimated: true,
-        shotContext,
-      },
-      shotId: null,
-      ...(audience === "player" ? { playerId: defaultPlayerId } : {}),
-      expectedRevision: 0,
-    });
-    const result = submitFlag(payload.current, controller);
+    const result = submitFlag(controller);
     saveRequest.current = { controller, result };
     return result;
   }
 
   async function submitFlag(
-    body: string,
     controller: AbortController,
   ): Promise<FlagSaveResult> {
     try {
+      const now = new Date().toISOString();
+      payload.current ??= JSON.stringify({
+        review: {
+          version: 1,
+          id: crypto.randomUUID(),
+          gameId,
+          audience,
+          notes: note,
+          flagDetails: { ...details, hasVideo: !!start },
+          selectedAt: start?.selectedAt ?? now,
+          capturedAt: start?.capturedAt ?? now,
+          timingEstimated: true,
+          shotContext,
+        },
+        shotId: null,
+        chartedShotId: await getChartedShotId(),
+        ...(audience === "player" ? { playerId: defaultPlayerId } : {}),
+        expectedRevision: 0,
+      });
       const response = await fetch("/api/curlcoach/local-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body,
+        body: payload.current,
         signal: AbortSignal.any([
           controller.signal,
           AbortSignal.timeout(15_000),

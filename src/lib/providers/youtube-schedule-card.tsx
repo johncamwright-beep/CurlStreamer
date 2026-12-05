@@ -53,7 +53,7 @@ export function ScheduleMatchCard({
     .filter(Boolean)
     .join(" / ");
   const nameSize = (name: string) =>
-    name.length > 22 ? 44 : name.length > 17 ? 51 : 66;
+    Math.min(66, Math.floor(850 / Math.max(1, Math.min(name.length, 36))));
   return (
     <div
       style={{

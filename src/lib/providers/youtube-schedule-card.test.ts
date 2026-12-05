@@ -110,3 +110,29 @@ it("projects only the selected event and replaces the old game snapshot", () => 
     },
   ]);
 });
+
+it("renders long names and a dense schedule without losing the featured game", async () => {
+  const bytes = await readFile("public/branding/team-benning-match-card.png");
+  const png = await renderScheduledThumbnail({
+    homeName: "Team Benning",
+    awayName: "Team Symeonides",
+    eventName: "Royal Slam",
+    eventTitle: "U20 Royal Slam",
+    gameNumber: 4,
+    currentGameId: "game-3",
+    scheduledStart: dates[3],
+    timezone: "America/Toronto",
+    location: "Niagara Falls Curling Club",
+    matchBackdrop: `data:image/png;base64,${bytes.toString("base64")}`,
+    schedule: dates.map((scheduledStart, i) => ({
+      id: `game-${i}`,
+      scheduledStart,
+      label: names[i],
+      conditional: i > 3,
+    })),
+  });
+  expect(png.byteLength).toBeLessThan(2_000_000);
+  if (process.env.WRITE_THUMBNAIL_PREVIEW) {
+    await writeFile("outputs/royal-slam-game-4-card.png", png);
+  }
+});

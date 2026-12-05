@@ -707,8 +707,10 @@ export function GameCreationForm({
                   setPlayoffConfirmed(
                     editing?.config.playoffConfirmed ?? false,
                   );
-                  setYoutubeEnabled(false);
-                  setSharedYoutubeWatchUrl("");
+                  if (!editing?.config.playoffConfirmed) {
+                    setYoutubeEnabled(false);
+                    setSharedYoutubeWatchUrl("");
+                  }
                 }}
               >
                 <option value="">None</option>

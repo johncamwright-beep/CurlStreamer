@@ -20,7 +20,7 @@ export default function ReportsLibrary({
           <button
             type="button"
             key={type}
-            className={scope === type ? "btn-primary" : "btn-secondary"}
+            className={scope === type ? "btn" : "btn-secondary"}
             aria-pressed={scope === type}
             onClick={() => setScope(type)}
           >

@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 .game-email-dialog {
+  margin: auto;
   width: min(32rem, calc(100vw - 2rem));
   max-height: 85dvh;
   padding: 1.2rem;

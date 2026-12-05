@@ -70,15 +70,13 @@ export default function GameReports({
     );
   const games = list.data.games;
   if (!games.length) return <p>No games scheduled.</p>;
-  const game = selected
-    ? games.find((g) => g.id === selected)
-    : (games.find((g) => g.id === initialGameId) ?? games[0]);
+  const game = selected ? games.find((g) => g.id === selected) : games[0];
   return (
     <section className="report-viewer" aria-label="Game reports">
       <label className="grid gap-1">
         Game
         <select
-          className="min-h-11 max-w-full"
+          className="min-h-11 max-w-full rounded-lg border border-slate-600 bg-slate-900 px-3 text-white"
           value={game?.id ?? ""}
           onChange={(e) => setSelected(e.target.value)}
         >
@@ -243,7 +241,7 @@ function GamePreview({ game }: { game: Game }) {
           </button>
           <button
             type="button"
-            className="btn-primary"
+            className="btn"
             disabled={busy || !data.recipients.some((r) => r.to)}
             onClick={() => void send()}
           >

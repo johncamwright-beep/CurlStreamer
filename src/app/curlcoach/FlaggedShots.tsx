@@ -6,6 +6,10 @@ import {
   linkedFlagShot,
 } from "@/lib/curlcoach/flag-shot-metrics";
 import { rockNumber } from "@/lib/curlcoach/lineup";
+import {
+  positiveFeedbackLabels,
+  type FlagDetails,
+} from "@/lib/curlcoach/flag-details";
 import { ShotMetrics } from "./ShotMetrics";
 import { LinkFlagShot } from "./LinkFlagShot";
 import type { CoachGame } from "@/lib/curlcoach/event";
@@ -21,6 +25,21 @@ import {
 } from "@/lib/curlcoach/review";
 import { standaloneReviewVideo } from "@/lib/curlcoach/standalone-review";
 
+function FlagCategory({ details }: { details?: FlagDetails }) {
+  if (!details) return null;
+  return (
+    <p>
+      {details.kind === "highlight"
+        ? [
+            "Highlight",
+            ...(details.positiveFeedback ?? []).map(
+              (id) => positiveFeedbackLabels[id],
+            ),
+          ].join(" · ")
+        : "Flagged miss"}
+    </p>
+  );
+}
 function FlagVideo({
   gameId,
   target,
@@ -212,6 +231,7 @@ export default function FlaggedShots({
               {game.label} · vs {game.opponent}
               {slot && ` · End ${slot.end} · Shot ${slot.shot}`}
             </p>
+            <FlagCategory details={review.flagDetails} />
             {shot && <ShotMetrics metrics={flagShotMetrics(shot)} />}
             {canSave && (!shot || review.linkedShotId) && (
               <LinkFlagShot
@@ -246,6 +266,7 @@ export default function FlaggedShots({
               {game && `${game.label} · vs ${game.opponent} · `}
               End {shot.end} · Shot {rockNumber(shot)}
             </p>
+            <FlagCategory details={shot.flagDetails} />
             <ShotMetrics metrics={flagShotMetrics(shot)} />
             <FlagVideo
               key={`${video?.url}:${reviewStart(video)}:${video?.estimated}:${shot.note}`}

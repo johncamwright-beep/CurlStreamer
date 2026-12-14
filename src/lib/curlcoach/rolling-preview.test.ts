@@ -61,3 +61,18 @@ it("discards expired frames and releases pending selections on cancellation or d
   await expect(denied).rejects.toThrow("Access denied");
   expect(buffer.snapshot()).toEqual([]);
 });
+
+it("does not turn the dot green for a delayed burst queued before a disconnect", () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  const buffer = createPreviewBuffer();
+  buffer.append(frame(10000));
+  buffer.append(frame(10100));
+  buffer.confirmDecoded();
+  clock.mockReturnValue(6000);
+  expect(buffer.fresh()).toBe(false);
+  expect(buffer.append(frame(10200))).toBe(false);
+  expect(buffer.fresh()).toBe(false);
+  expect(buffer.append(frame(16050))).toBe(true);
+  expect(buffer.fresh()).toBe(true);
+  buffer.clear();
+});

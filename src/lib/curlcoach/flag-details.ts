@@ -1,3 +1,4 @@
+import { outputIndexSchema } from "./output-index";
 import { z } from "zod";
 
 export const positiveFeedbackLabels: Record<string, string> = {
@@ -13,9 +14,14 @@ const feedbackIds = Object.keys(positiveFeedbackLabels) as [
   ...string[],
 ];
 export const flagDetailsSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("miss"), hasVideo: z.boolean().optional() }),
+  z.strictObject({
+    kind: z.literal("miss"),
+    output: outputIndexSchema.optional(),
+    hasVideo: z.boolean().optional(),
+  }),
   z.strictObject({
     kind: z.literal("highlight"),
+    output: outputIndexSchema.optional(),
     hasVideo: z.boolean().optional(),
     positiveFeedback: z
       .array(z.enum(feedbackIds))

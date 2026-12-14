@@ -1,4 +1,5 @@
 "use client";
+import { trackStudioOutput } from "@/lib/curlcoach/output-index";
 import { createPortal } from "react-dom";
 import { StudioStatusMessage } from "./StudioStatusArea";
 import { StudioOverlay } from "./StudioOverlay";
@@ -112,6 +113,16 @@ export function StudioYouTube({
   const [restartOpen, setRestartOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [watchUrl, setWatchUrl] = useState("");
+  const outputActive = useRef(false);
+  outputActive.current = knownState?.outputActive ?? false;
+  useEffect(() => {
+    if (!watchUrlSchema.safeParse(watchUrl).success) return;
+    return trackStudioOutput(
+      id,
+      watchUrl.slice(-11),
+      () => outputActive.current,
+    );
+  }, [id, watchUrl]);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [bridgeAvailable, setBridgeAvailable] = useState(false);

@@ -34,6 +34,9 @@ beforeAll(async () => {
   await db.exec(
     readFileSync("supabase/migrations/0110_review_shot_links.sql", "utf8"),
   );
+  await db.exec(
+    readFileSync("supabase/migrations/0112_review_output_index.sql", "utf8"),
+  );
 });
 afterAll(() => db.close());
 it("keeps player shot context and scopes legacy shot associations to their game, actor and player", async () => {
@@ -141,4 +144,38 @@ it("stores the end and team shot number and compares them on retry", async () =>
       selected_at: new Date("2026-11-10T15:00:00Z"),
     },
   ]);
+});
+
+it("saves a bounded Studio output marker on the original flag and rejects unrecognized metadata", async () => {
+  const request = crypto.randomUUID();
+  const output = {
+    videoId: "abcdefghijk",
+    gaps: [[1790000000000, 1790000010000]],
+  };
+  const write = (marker: unknown) =>
+    db.query(
+      "select save_standalone_review($1,$2,$3,$4,'team',null,null,'Line',now(),3,4,$5::jsonb)",
+      [
+        actor,
+        org,
+        game,
+        request,
+        JSON.stringify({ kind: "miss", hasVideo: true, output: marker }),
+      ],
+    );
+  await expect(write({ ...output, invalid: "foo" })).rejects.toThrow(
+    "standalone_flag_details_check",
+  );
+  await expect(write({ ...output, videoId: "bad" })).rejects.toThrow(
+    "standalone_flag_details_check",
+  );
+  await write(output);
+  expect(
+    (
+      await db.query(
+        "select flag_details->'output' as marker from shot_tracker_standalone_reviews where request_id=$1",
+        [request],
+      )
+    ).rows,
+  ).toEqual([{ marker: output }]);
 });

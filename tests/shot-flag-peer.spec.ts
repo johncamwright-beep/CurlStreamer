@@ -224,15 +224,11 @@ if (location.pathname === '/flag-studio-fixture') {
         await expect(choose).toBeEnabled();
         const slider = picker.getByRole("slider");
         const firstWindow = await slider.getAttribute("max");
-        await picker
-          .getByRole("button", { name: "−0.25 s", exact: true })
-          .click();
+        await slider.press("ArrowLeft");
         await expect(choose).toBeEnabled();
         await expect(slider).toHaveAttribute("max", firstWindow!);
         await expect(async () => {
-          await picker
-            .getByRole("button", { name: "Refresh recent video" })
-            .click();
+          await picker.getByRole("button", { name: "Refresh video" }).click();
           await expect(slider).not.toHaveAttribute("max", firstWindow!, {
             timeout: 600,
           });
@@ -241,14 +237,12 @@ if (location.pathname === '/flag-studio-fixture') {
         await expect(page.locator("output")).toHaveText("Flag selected");
         await page.getByRole("button", { name: "Replay", exact: true }).click();
         const send = page.getByRole("button", { name: "Send to stream" });
-        await expect(send).toBeDisabled();
-        await page
-          .getByRole("button", { name: "Start · Set", exact: true })
-          .click();
-        await expect(send).toBeDisabled();
-        await page
-          .getByRole("button", { name: "End · Set", exact: true })
-          .click();
+        await expect(
+          page.getByRole("slider", { name: "Replay start" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("slider", { name: "Replay end" }),
+        ).toBeVisible();
         await expect(send).toBeEnabled();
         await expect(studio.locator("output")).toHaveText("Studio ready");
         await send.click();

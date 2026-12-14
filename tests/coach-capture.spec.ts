@@ -147,9 +147,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await select.click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
-  await picker
-    .getByRole("button", { name: "−0.25 seconds", exact: true })
-    .click();
+  await slider.press("ArrowLeft");
   await expect(slider).toHaveAttribute("aria-valuetext", "0.25 seconds back");
   await slider.fill("1");
   await expect(video).toHaveJSProperty("currentTime", 1);
@@ -167,9 +165,7 @@ test("chooses a local flag start and retries only the same flag metadata", async
   await audience.click();
   await select.click();
   await expect(video).toHaveJSProperty("currentTime", 1);
-  await picker
-    .getByRole("button", { name: "+0.25 seconds", exact: true })
-    .click();
+  await slider.press("ArrowRight");
   await picker.getByRole("button", { name: "Close Select Flag Start" }).click();
   expect(mediaRequests()).toBe(2);
   await page
@@ -265,7 +261,7 @@ test("fine scrubbing keeps the last drag position and exposes the full clip", as
   await expect(choose).toBeEnabled();
   const slider = picker.getByRole("slider", { name: "Shot start" });
   const latest = Number(await slider.getAttribute("max"));
-  await expect(slider).toHaveAttribute("min", String(latest - 20));
+  await expect(slider).toHaveAttribute("min", "0");
 
   await slider.scrollIntoViewIfNeeded();
   const box = (await slider.boundingBox())!;
@@ -332,18 +328,18 @@ test("fine scrubbing keeps the last drag position and exposes the full clip", as
     Reflect.deleteProperty(element, "currentTime");
   });
   await expect(slider).toHaveValue(dragged);
-  await picker.getByRole("button", { name: "Full clip", exact: true }).click();
+  await expect(
+    picker.getByRole("button", { name: "Fine", exact: true }),
+  ).toBeVisible();
   await expect(slider).toHaveAttribute("min", "0");
   await expect(slider).toHaveValue(dragged);
   await slider.fill("25");
-  await picker.getByRole("button", { name: "Fine scrub", exact: true }).click();
-  await expect(slider).toHaveAttribute("min", "15");
-  await expect(slider).toHaveAttribute("max", "35");
+  await picker.getByRole("button", { name: "Fine", exact: true }).click();
+  await expect(slider).toHaveAttribute("min", "10");
+  await expect(slider).toHaveAttribute("max", "40");
   await expect(slider).toHaveValue("25");
 
-  await picker
-    .getByRole("button", { name: "+0.25 seconds", exact: true })
-    .click();
+  await slider.press("ArrowRight");
   await expect(choose).toBeEnabled();
   const selected = Number(await slider.inputValue());
   expect(selected).toBeCloseTo(25.25, 2);
@@ -425,7 +421,7 @@ test("reload requests a fresh clip from a working picker and keeps the flag note
 
   await select.click();
   await expect(video).toHaveAttribute("src", first!);
-  await picker.getByRole("button", { name: "Refresh recent video" }).click();
+  await picker.getByRole("button", { name: "Refresh video" }).click();
   await expect(choose).toBeEnabled();
   await expect(video).not.toHaveAttribute("src", first!);
   expect(mediaRequests()).toBe(2);
@@ -469,7 +465,7 @@ test("a browser that blocks autoplay can load the same clip with a tap", async (
   await expect(video).toHaveAttribute("src", /^blob:/);
   const url = await video.getAttribute("src");
   await expect(choose).toBeDisabled();
-  await picker.getByRole("button", { name: "Tap to load video" }).click();
+  await picker.getByRole("button", { name: "Refresh video" }).click();
   await expect(choose).toBeEnabled();
   await expect(video).toHaveAttribute("src", url!);
   expect(mediaRequests()).toBe(1);
@@ -499,7 +495,7 @@ test("an invalid clip waits for an explicit reload before transferring again", a
   await expect(picker.getByRole("alert")).toContainText("Video could not play");
   await expect(choose).toBeDisabled();
   expect(mediaRequests()).toBe(1);
-  await picker.getByRole("button", { name: "Retry recent video" }).click();
+  await picker.getByRole("button", { name: "Refresh video" }).click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
 });
@@ -568,12 +564,12 @@ test("a transfer timeout offers reload without starting another long transfer", 
   );
   finishTransfer();
   expect(mediaRequests()).toBe(1);
-  await picker.getByRole("button", { name: "Retry recent video" }).click();
+  await picker.getByRole("button", { name: "Refresh video" }).click();
   await expect(choose).toBeEnabled();
   expect(mediaRequests()).toBe(2);
 });
 
-test("missing frames fall back to Studio and a failed download still lets the coach mark the original time", async ({
+test("missing frames fall back to Studio and a failed download cannot save an unseen frame", async ({
   page,
 }) => {
   const { writes, mediaRequests } = await captureFixture(
@@ -589,28 +585,14 @@ test("missing frames fall back to Studio and a failed download still lets the co
   await page.getByRole("switch", { name: "Flag shot for review" }).click();
   const { select, picker, choose } = startPicker(page);
   await select.click();
-  await expect(picker.getByText("Waiting for Studio frames…")).toBeVisible();
+  await expect(picker.getByText("Connecting to Studio video…")).toBeVisible();
   await expect(picker.getByRole("alert")).toBeVisible({ timeout: 15000 });
   expect(mediaRequests()).toBe(2);
   await expect(choose).toBeDisabled();
-  await page.clock.setFixedTime(new Date(Date.parse(capturedAt) + 60000));
-  await picker.getByRole("button", { name: "Use time I opened video" }).click();
-  await expect(picker).toBeHidden();
+  await expect(
+    picker.getByRole("button", { name: "Refresh video" }),
+  ).toBeEnabled();
   expect(writes).toHaveLength(0);
-  const save = page.getByRole("button", { name: "Save Flag", exact: true });
-  await save.click();
-  await expect(page.getByRole("status")).toContainText(
-    "Your selection and note are kept",
-  );
-  await save.click();
-  await expect(page.getByRole("status")).toContainText("Flag saved");
-  expect(writes[1]).toBe(writes[0]);
-  expect(JSON.parse(writes[1]).review).toMatchObject({
-    capturedAt: new Date(capturedAt).toISOString(),
-    selectedAt: new Date(capturedAt).toISOString(),
-    timingEstimated: true,
-    flagDetails: { kind: "miss", hasVideo: true },
-  });
 });
 
 test("keeps a highlight's feedback and note with the current player without inventing a video link", async ({

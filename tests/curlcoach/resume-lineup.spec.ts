@@ -76,19 +76,23 @@ test.beforeAll(async () => {
             () => ({
               contents: `export class ClipAccessError extends Error {}
               export async function watchCoachPreview(game,signal,receive) {
+                window.previewCount = (window.previewCount || 0) + 1;
+                window.previewConnections = (window.previewConnections || 0) + 1;
+                signal.addEventListener('abort',()=>window.previewConnections--,{once:true});
                 if (window.fixturePictures) {
                   const canvas=document.createElement('canvas');
                   const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
                   const bytes=new Uint8Array(8+jpeg.size);
                   bytes.set(new Uint8Array(await jpeg.arrayBuffer()),8);
                   const now = Date.now();
-                  window.fixtureReplayStart = now - 8000;
-                  for (const offset of [8000,6000,4000,2000,1000,200,100,0]) {
+                  window.fixtureReplayStart = now - (window.fixtureMinutes ? 70000 : 8000);
+                  for (const offset of (window.fixtureMinutes ? Array.from({length:71},(_,i)=>(70-i)*1000) : [8000,6000,4000,2000,1000,200,100,0])) {
                     new DataView(bytes.buffer).setFloat64(0,now-offset);
-                    if (!signal.aborted) receive(bytes.buffer.slice(0));
+                    if (!signal.aborted) await receive(bytes.buffer.slice(0));
                   }
                   if (!signal.aborted) {
                     const timer=setInterval(()=>{
+                      if (!window.fixturePictures) return;
                       new DataView(bytes.buffer).setFloat64(0,Date.now());
                       receive(bytes.buffer.slice(0));
                     },150);
@@ -97,9 +101,10 @@ test.beforeAll(async () => {
                 }
                 if (!signal.aborted) await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
               }
-              export function prepareCoachReplay() {
+              export async function prepareCoachReplay() {
                 if (!window.fixturePictures) throw Error('Unexpected rolling preview');
                 const at=Date.now();
+                if(window.holdReplay) await new Promise(resolve=>window.finishReplay=resolve);
                 return {capturedAt:new Date(at).toISOString(),duration:(at-window.fixtureReplayStart)/1000,minimum:0,replayId:"replay-fixture"};
               }
               export async function captureShotFlagClip(gameId, signal) {
@@ -680,16 +685,16 @@ for (const source of ["buffered", "downloaded"] as const) {
     await openEntryTab(page, "Replay");
     const picker = page.getByRole("dialog", { name: "Load video" });
     const submit = picker.getByRole("button", { name: "Send to stream" });
-    await expect(submit).toBeDisabled();
-    await picker.getByRole("slider", { name: "Replay start" }).fill("1");
-    await picker.getByRole("button", { name: "+0.25 seconds" }).click();
-    await expect(submit).toBeDisabled();
+    await expect(submit).toBeEnabled();
+    const startHandle = picker.getByRole("slider", { name: "Replay start" });
+    await startHandle.fill("1");
+    await startHandle.press("ArrowRight");
     const endHandle = picker.getByRole("slider", { name: "Replay end" });
     const box = await endHandle.boundingBox();
     if (!box) throw new Error("Replay end handle is missing");
     const originalEnd = Number(await endHandle.inputValue());
-    const trackWidth = box.width - 24;
-    const right = box.x + box.width - 12;
+    const trackWidth = box.width - 64;
+    const right = box.x + box.width - 32;
     const y = box.y + box.height / 2;
     await page.mouse.move(right, y);
     await page.mouse.down();
@@ -849,10 +854,6 @@ for (const firstAction of ["Next Turn", "Save Flag"] as const) {
       await expect(
         page.getByRole("img", { name: "Selected Studio frame" }),
       ).toBeVisible({ timeout: 1500 });
-    } else {
-      await page
-        .getByRole("button", { name: "Download clip from Studio" })
-        .click();
     }
     await page
       .getByRole("button", { name: "Choose Start Point", exact: true })
@@ -948,4 +949,125 @@ test("Change recalls a recorded shot, saves an audited correction and returns to
   expect(events[0].shotId).toBe(events[1].shotId);
   expect(events[0].shot?.grade).toBe(2);
   expect(events[1].shot?.grade).toBe(5);
+});
+
+test("a warm replay opens extended before Studio finishes and closely spaced handles stay independently draggable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() =>
+    Object.assign(window, {
+      fixturePictures: true,
+      fixtureMinutes: true,
+      holdReplay: true,
+    }),
+  );
+  await fixture(page);
+  await start(page);
+  await expect(page.locator(".charting-video-dot:visible")).toHaveAttribute(
+    "data-ready",
+    "true",
+  );
+  await page.waitForFunction(
+    () =>
+      Reflect.get(window, "fixtureReplayStart") &&
+      Date.now() - Reflect.get(window, "fixtureReplayStart") > 70300,
+  );
+  await openEntryTab(page, "Replay");
+  const picker = page.getByRole("dialog", { name: "Load video" });
+  const begin = picker.getByRole("slider", { name: "Replay start" });
+  const end = picker.getByRole("slider", { name: "Replay end" });
+  const send = picker.getByRole("button", { name: "Send to stream" });
+  await expect(begin).toBeVisible();
+  await expect(send).toBeDisabled();
+  await expect(
+    picker.getByRole("button", { name: "Fine", exact: true }),
+  ).toBeEnabled();
+  await expect(picker.getByRole("button")).toHaveCount(4);
+  expect(
+    Number(await end.inputValue()) - Number(await begin.inputValue()),
+  ).toBeCloseTo(60, 1);
+  await begin.fill("54");
+  await end.fill("54.5");
+  await page.evaluate(() => Reflect.get(window, "finishReplay")());
+  await expect(send).toBeEnabled();
+  await expect(begin).toHaveValue("54");
+  await expect(end).toHaveValue("54.5");
+  await page.screenshot({ path: test.info().outputPath("replay-trim.png") });
+  const bubble = picker.locator(".scrub-bubble");
+  const green = await bubble.first().boundingBox(),
+    red = await bubble.last().boundingBox();
+  expect(green!.height).toBeGreaterThanOrEqual(44);
+  expect(red!.y).toBeGreaterThanOrEqual(green!.y + green!.height);
+  await page.mouse.move(green!.x + 32, green!.y + 22);
+  await page.mouse.down();
+  await expect(picker.locator(".scrub-lane").first()).toHaveAttribute(
+    "data-held",
+    "true",
+  );
+  await page.mouse.move(green!.x, green!.y + 22);
+  await page.mouse.up();
+  await expect(picker.locator(".scrub-lane").first()).toHaveAttribute(
+    "data-held",
+    "false",
+  );
+  expect(Number(await begin.inputValue())).toBeLessThan(54);
+  await expect(end).toHaveValue("54.5");
+});
+test("silent preview renewal hands off before expiry and survives a second renewal", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.addInitScript(() =>
+    Object.assign(window, { fixturePictures: true }),
+  );
+  await fixture(page);
+  await start(page);
+  const dot = page.locator(".charting-video-dot:visible");
+  await expect(dot).toHaveAttribute("data-ready", "true");
+  for (const count of [2, 3]) {
+    await page.clock.fastForward(96000);
+    await expect
+      .poll(() =>
+        page.evaluate(() => [
+          Reflect.get(window, "previewCount"),
+          Reflect.get(window, "previewConnections"),
+        ]),
+      )
+      .toEqual([count, 1]);
+    await expect(dot).toHaveAttribute("data-ready", "true");
+  }
+});
+
+test("a recovering phone preview replaces a stalled flag download without a page reload", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.assign(window, { fixturePictures: true }),
+  );
+  await page.route("**/__tracker_flag_clip.mp4", async (route) => {
+    await new Promise<void>((resolve) => page.once("close", () => resolve()));
+    await route.abort().catch(() => undefined);
+  });
+  await fixture(page);
+  await start(page);
+  const dot = page.locator(".charting-video-dot:visible");
+  await expect(dot).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => Object.assign(window, { fixturePictures: false }));
+  await expect(dot).toHaveAttribute("data-ready", "false", { timeout: 6500 });
+  await openEntryTab(page, "Shot Flags");
+  await page.getByRole("switch", { name: "Flag shot for review" }).click();
+  await page.getByRole("button", { name: "Select Flag Start" }).click();
+  const picker = page.getByRole("dialog", { name: "Select Flag Start" });
+  await expect(picker.getByText(/Buffered footage ended/)).toBeVisible();
+  const waiting = page.waitForRequest("**/__tracker_flag_clip.mp4");
+  await picker.getByRole("button", { name: "Refresh video" }).click();
+  await waiting;
+  await page.evaluate(() => Object.assign(window, { fixturePictures: true }));
+  await expect(dot).toHaveAttribute("data-ready", "true");
+  await expect(
+    picker.getByRole("button", { name: "Choose Start Point" }),
+  ).toBeEnabled();
+  await expect(picker.getByText(/Buffered footage ended/)).toHaveCount(0);
+  await expect(picker.getByRole("img")).toBeVisible();
 });

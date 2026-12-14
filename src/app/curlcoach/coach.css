@@ -615,114 +615,110 @@
   object-fit: contain;
 }
 .shot-flag-timeline {
-  margin-block: 12px 4px;
+  margin-block: 8px 4px;
+  font-variant-numeric: tabular-nums;
 }
-.shot-flag-timeline-header {
+.scrub-readout,
+.scrub-tools {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+.scrub-readout {
+  font-size: 0.9rem;
+  margin-bottom: 6px;
+}
+.scrub-tools button {
+  flex: 1;
+  min-height: 44px;
+}
+.scrub-lane {
+  position: relative;
+  height: 52px;
+  --handle: #51e5a3;
+  --stem: 32px;
+}
+.shot-flag-timeline[data-replay="true"] .scrub-lane[data-end="false"] {
+  --stem: 84px;
+}
+.scrub-lane[data-end="true"] {
+  --handle: #ff827b;
 }
 .coach-workspace input.shot-flag-slider {
   appearance: none;
   display: block;
+  opacity: 0;
   width: 100%;
-  height: 44px;
-  margin: 0;
+  height: 52px;
   padding: 0;
   border: 0;
-  background: transparent;
+  margin: 0;
   touch-action: none;
   direction: ltr;
+  cursor: grab;
 }
-.shot-flag-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #365363;
-}
-.shot-flag-slider::-webkit-slider-thumb {
-  appearance: none;
-  width: 24px;
-  height: 24px;
-  margin-top: -9px;
-  border: 0;
-  border-radius: 50%;
-  background: #99e8df;
-}
-.shot-flag-slider::-moz-range-track {
-  height: 6px;
-  border-radius: 999px;
-  background: #365363;
-}
-.shot-flag-slider::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 50%;
-  background: #99e8df;
-}
-.replay-handle-labels {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-.replay-trim [data-handle="start"] {
-  --handle-color: #4cda97;
-}
-.replay-trim [data-handle="end"] {
-  --handle-color: #ff766e;
-}
-.replay-handle-labels button {
-  border-bottom: 3px solid var(--handle-color);
-}
-.replay-handle-labels button[aria-pressed="true"] {
-  outline: 1px solid var(--handle-color);
-}
-.replay-range-track {
+.scrub-guide,
+.scrub-rail {
+  pointer-events: none;
+  margin-inline: 32px;
   position: relative;
-  height: 44px;
 }
-.replay-range-track::before {
+.scrub-guide {
+  top: -26px;
+}
+.scrub-bubble {
+  position: absolute;
+  z-index: 1;
+  top: -22px;
+  margin-left: -32px;
+  width: 64px;
+  height: 44px;
+  background: var(--handle);
+  border-radius: 22px;
+  color: #071925;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.88rem;
+  box-shadow: 0 1px 5px #0006;
+}
+.scrub-bubble::before {
   content: "";
   position: absolute;
-  inset: 19px 12px;
-  background: #365363;
-  border-radius: 8px;
+  top: 100%;
+  left: calc(50% - 1.5px);
+  background: var(--handle);
+  width: 3px;
+  height: calc(var(--stem) - 22px);
 }
-.replay-range-handle {
+.scrub-bubble::after {
+  content: "";
   position: absolute;
-  inset: 0;
-  pointer-events: none;
+  top: calc(22px + var(--stem) - 6px);
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  background: var(--handle);
+  border-radius: 50%;
 }
-.replay-range-handle[data-active="false"] {
-  z-index: 1;
+.scrub-lane[data-held="true"] .scrub-bubble,
+.shot-flag-slider:focus-visible + .scrub-guide .scrub-bubble {
+  outline: 3px solid white;
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--handle) 36%, transparent);
+  filter: brightness(1.14);
+  z-index: 2;
 }
-.replay-range-handle[data-active="true"] input {
-  pointer-events: auto;
+.scrub-rail {
+  background: #405c70;
+  height: 6px;
+  margin-block: 3px 18px;
+  border-radius: 6px;
 }
-.replay-range-handle input::-webkit-slider-runnable-track {
-  background: transparent;
-}
-.replay-range-handle input::-moz-range-track {
-  background: transparent;
-}
-.replay-range-handle input::-webkit-slider-thumb {
-  background: var(--handle-color);
-  pointer-events: auto;
-}
-.replay-range-handle input::-moz-range-thumb {
-  background: var(--handle-color);
-  pointer-events: auto;
-}
-.shot-flag-playback {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 8px;
-}
-.coach-workspace .shot-flag-playback button {
-  min-width: 44px;
-  padding-inline: 6px;
+.scrub-rail span {
+  background: #86dcd8;
+  position: absolute;
+  inset-block: 0;
 }
 .coach-review-item {
   padding: 12px 0;

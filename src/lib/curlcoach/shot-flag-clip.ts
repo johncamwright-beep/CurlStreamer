@@ -1,7 +1,16 @@
 import { z } from "zod";
 import { organizerAccessToken } from "@/lib/access-session";
 import { studioSessionBridge } from "@/lib/studio-session";
-import { streamProgramPictures } from "./rolling-preview";
+import {
+  outputIndexSchema,
+  outputIndex,
+  type OutputIndex,
+} from "./output-index";
+import {
+  streamProgramPictures,
+  indexedPreviewProtocol,
+  unpackPreview,
+} from "./rolling-preview";
 import {
   maxReplayBytes,
   replaySelection,
@@ -19,6 +28,7 @@ export class ClipAccessError extends Error {}
 const localNetworkError =
   "Could not reach Studio video. Keep this game open in Studio and connect to the same Wi-Fi.";
 const timingSchema = z.object({
+  output: outputIndexSchema.optional(),
   capturedAt: z.iso.datetime({ offset: true }),
   duration: z.number().positive().max(125),
   minimum: z.number().nonnegative().max(125),
@@ -238,7 +248,7 @@ function receiveClip(
             });
             return;
           }
-          if (!header && typeof data === "string" && data.length <= 512) {
+          if (!header && typeof data === "string" && data.length <= 2048) {
             header = clipHeaderSchema.parse(JSON.parse(data));
             if (
               header.minimum > header.duration ||
@@ -353,7 +363,7 @@ function waitForChannel(channel: RTCDataChannel, signal: AbortSignal) {
 export async function watchCoachPreview(
   gameId: string,
   signal: AbortSignal,
-  receive: (data: ArrayBuffer) => void,
+  receive: (data: ArrayBuffer, output?: OutputIndex) => void,
 ) {
   const { room, RoomEvent } = await signalRoom(
     gameId,
@@ -365,11 +375,15 @@ export async function watchCoachPreview(
     // Each JPEG stands alone. A lost old picture must not hold up the newest one.
     const channel = peer.createDataChannel(previewMethod, {
       ordered: false,
-      maxPacketLifeTime: 1000,
+      maxPacketLifeTime: 250,
+      protocol: indexedPreviewProtocol,
     });
     channel.binaryType = "arraybuffer";
     channel.onmessage = ({ data }) => {
-      if (data instanceof ArrayBuffer) receive(data);
+      if (data instanceof ArrayBuffer && data.byteLength <= 52 * 1024) {
+        const picture = unpackPreview(data);
+        if (picture) receive(picture.data, picture.output);
+      }
     };
     const end = new Promise<void>((resolve) => {
       channel.onclose = () => resolve();
@@ -528,7 +542,7 @@ async function captureNativeClip(gameId: string, signal: AbortSignal) {
     },
   );
   if (!reply.ok || !reply.clipId) throw Error(reply.error ?? localNetworkError);
-  const timing = timingSchema.parse(reply);
+  const timing = timingSchema.parse({ ...reply, output: outputIndex(gameId) });
   const response = await fetch(
     `/__studio-coach-clip/${gameId}/${reply.clipId}`,
     {
@@ -559,7 +573,16 @@ async function sendClip(
   const { timing, bytes } = await capture();
   signal.throwIfAborted();
   channel.bufferedAmountLowThreshold = 128 * 1024;
-  channel.send(JSON.stringify({ ...timing, size: bytes.byteLength }));
+  const header = JSON.stringify({ ...timing, size: bytes.byteLength });
+  channel.send(
+    header.length <= 512
+      ? header
+      : JSON.stringify({
+          ...timing,
+          output: undefined,
+          size: bytes.byteLength,
+        }),
+  );
   for (let offset = 0; offset < bytes.byteLength; offset += 16 * 1024) {
     signal.throwIfAborted();
     if (channel.bufferedAmount > 256 * 1024) {

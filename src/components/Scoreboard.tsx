@@ -3,14 +3,17 @@ import { deriveScore } from "@/lib/scoring";
 import type { GameState } from "@/lib/types";
 import type { BroadcastGame } from "@/lib/game-projection";
 import { HammerIcon } from "./HammerIcon";
+import { BroadcastTeamName } from "./BroadcastTeamName";
 export function Scoreboard({
   game,
   compact = false,
   broadcast = false,
+  eventTitle,
 }: {
   game: GameState | BroadcastGame;
   compact?: boolean;
   broadcast?: boolean;
+  eventTitle?: string;
 }) {
   const s = "score" in game ? { ...game.score, ends: [] } : deriveScore(game);
   return (
@@ -19,6 +22,11 @@ export function Scoreboard({
       className={`${compact ? "rounded-xl bg-slate-950/90 p-3" : "panel"} ${broadcast ? "broadcast-scoreboard" : ""}`}
     >
       <div className="flex items-center justify-between">
+        {broadcast && eventTitle && (
+          <h1 className="broadcast-event-title" title={eventTitle}>
+            {eventTitle}
+          </h1>
+        )}
         <span className="text-xs font-bold tracking-widest text-cyan-300">
           END {s.currentEnd}
         </span>
@@ -32,11 +40,17 @@ export function Scoreboard({
               t === "home" ? game.config.homeColor : game.config.awayColor,
           }}
         >
-          <strong
-            className={`${compact ? "text-lg" : "text-2xl"} min-w-0 truncate`}
-          >
-            {t === "home" ? game.config.homeName : game.config.awayName}
-          </strong>
+          {broadcast ? (
+            <BroadcastTeamName
+              name={t === "home" ? game.config.homeName : game.config.awayName}
+            />
+          ) : (
+            <strong
+              className={`${compact ? "text-lg" : "text-2xl"} min-w-0 truncate`}
+            >
+              {t === "home" ? game.config.homeName : game.config.awayName}
+            </strong>
+          )}
           <span className="flex items-center gap-2">
             {s.hammer === t && (
               <HammerIcon

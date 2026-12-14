@@ -193,7 +193,7 @@ export async function POST(request: Request) {
           );
       }
       const admin = createAdminSupabaseClient();
-      const { error } = await admin.rpc("save_standalone_review", {
+      const parameters = {
         p_actor: current.scope.actorUserId,
         p_org: current.scope.organizationId,
         p_game: current.scope.gameId,
@@ -212,7 +212,22 @@ export async function POST(request: Request) {
           p_end: review.shotContext.end,
           p_shot: review.shotContext.shot,
         }),
-      });
+      };
+      let { error } = await admin.rpc("save_standalone_review", parameters);
+      // Mixed-version rollout. An older database may reject only the new
+      // optional marker. Keep the original selection and request id intact.
+      if (
+        error?.code === "23514" &&
+        error.message.includes("standalone_flag_details_check") &&
+        review.flagDetails?.output
+      ) {
+        const flag = { ...review.flagDetails };
+        delete flag.output;
+        ({ error } = await admin.rpc("save_standalone_review", {
+          ...parameters,
+          p_flag: flag,
+        }));
+      }
       if (error) throw Error("Review storage unavailable");
       if (chartedShotId) {
         const link = await admin.rpc("link_review_to_shot", {

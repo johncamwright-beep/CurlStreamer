@@ -14,7 +14,11 @@ import ShotFlagControls, { type FlagAudience } from "./ShotFlagControls";
 import type { FlagDetails } from "@/lib/curlcoach/flag-details";
 import type { PreviewBuffer } from "@/lib/curlcoach/rolling-preview";
 
-type StartPoint = { selectedAt: string; capturedAt: string };
+type StartPoint = {
+  output?: FlagDetails["output"];
+  selectedAt: string;
+  capturedAt: string;
+};
 type FlagSaveResult = "none" | "saved" | "failed";
 export type LocalFlagHandle = {
   saveSelectedFlag: () => Promise<FlagSaveResult>;
@@ -108,7 +112,7 @@ export default function LocalFlagCapture({
           gameId,
           audience,
           notes: note,
-          flagDetails: { ...details, hasVideo: !!start },
+          flagDetails: { ...details, hasVideo: !!start, output: start?.output },
           selectedAt: start?.selectedAt ?? now,
           capturedAt: start?.capturedAt ?? now,
           timingEstimated: true,
@@ -183,12 +187,11 @@ export default function LocalFlagCapture({
               doneLabel="Choose Start Point"
               preload
               buffer={buffer}
-              onUseOpenTime={(openedAt) =>
-                setStart({ selectedAt: openedAt, capturedAt: openedAt })
-              }
+
               onChoose={(clip, time, duration) =>
                 setStart({
                   capturedAt: clip.capturedAt,
+                  output: clip.output,
                   selectedAt: new Date(
                     Date.parse(clip.capturedAt) - (duration - time) * 1000,
                   ).toISOString(),

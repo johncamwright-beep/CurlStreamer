@@ -1,118 +1,90 @@
 import { useState } from "react";
-import FlagScrubSlider, { flagNudgeSeconds } from "./FlagScrubSlider";
+import FlagScrubSlider from "./FlagScrubSlider";
 
-export type ReplayRange = { start?: number; end?: number };
-type Handle = "start" | "end";
+export type ReplayRange = { start: number; end: number };
+const fineSeconds = 30;
 
 export default function ReplayTimeline({
   first,
   last,
   range,
+  replay,
+  label,
   onChange,
-  playing,
-  canPlay,
-  onPlay,
+  onRefresh,
+  refreshing,
 }: {
   first: number;
   last: number;
   range: ReplayRange;
-  playing: boolean;
-  canPlay: boolean;
-  onPlay: () => void;
-  onChange: (range: ReplayRange, preview: number) => void;
+  replay: boolean;
+  label: string;
+  onChange: (handle: keyof ReplayRange, time: number) => void;
+  onRefresh: () => void;
+  refreshing: boolean;
 }) {
-  const [active, setActive] = useState<Handle>("start");
-  const [full, setFull] = useState(false);
-  const [center, setCenter] = useState(last);
-  const viewFirst = full
-    ? first
-    : Math.max(first, Math.min(last - 20, center - 10));
-  const viewLast = full ? last : Math.min(last, viewFirst + 20);
-  const gap = Math.min(flagNudgeSeconds, last - first);
-  const start = range.start ?? Math.min(viewFirst, (range.end ?? last) - gap);
-  const end = range.end ?? Math.max(viewLast, start + gap);
-  function select(handle: Handle, value: number) {
-    const position =
-      handle === "start"
-        ? Math.max(first, Math.min((range.end ?? last) - gap, value))
-        : Math.min(last, Math.max((range.start ?? first) + gap, value));
-    setActive(handle);
-    onChange({ ...range, [handle]: position }, position);
-    if (position < viewFirst || position > viewLast) setCenter(position);
+  const [center, setCenter] = useState<number | null>(null);
+  const [active, setActive] = useState<keyof ReplayRange>(
+    replay ? "end" : "start",
+  );
+  const zoomed = center !== null;
+  const from = zoomed
+    ? Math.max(first, Math.min(last - fineSeconds, center - fineSeconds / 2))
+    : first;
+  const to = zoomed ? Math.min(last, from + fineSeconds) : last;
+  const percent = (t: number) =>
+    Math.min(
+      100,
+      Math.max(0, ((t - from) / Math.max(0.001, to - from)) * 100),
+    ) + "%";
+  function handle(key: keyof ReplayRange) {
+    return (
+      <FlagScrubSlider
+        first={from}
+        last={to}
+        time={range[key]}
+        newest={last}
+        end={key === "end"}
+        label={key === "end" ? "Replay end" : label}
+        onSeek={(value) => {
+          setActive(key);
+          if (zoomed && (value < from || value > to)) setCenter(value);
+          onChange(key, value);
+        }}
+      />
+    );
   }
-  const value = active === "start" ? start : end;
   return (
-    <div className="shot-flag-timeline replay-trim">
-      <div className="replay-handle-labels">
-        {(["start", "end"] as const).map((handle) => (
-          <button
-            key={handle}
-            type="button"
-            data-handle={handle}
-            aria-pressed={active === handle}
-            onClick={() => select(handle, handle === "start" ? start : end)}
-          >
-            {handle === "start" ? "Start" : "End"} ·{" "}
-            {range[handle] === undefined
-              ? "Set"
-              : `${range[handle].toFixed(2)} s`}
-          </button>
-        ))}
+    <div className="shot-flag-timeline" data-replay={replay}>
+      <div className="scrub-readout">
+        <span>
+          {active === "end" ? "End" : "Start"} ·{" "}
+          {Math.max(0, last - range[active]).toFixed(2)} s back
+        </span>
+        {replay && <span>{(range.end - range.start).toFixed(2)} s clip</span>}
       </div>
-      <div className="replay-range-track">
-        {(["start", "end"] as const).map((handle) => {
-          const position = handle === "start" ? start : end;
-          return (
-            <div
-              key={handle}
-              className="replay-range-handle"
-              data-handle={handle}
-              data-active={active === handle}
-            >
-              <FlagScrubSlider
-                label={`Replay ${handle}`}
-                first={viewFirst}
-                last={viewLast}
-                time={Math.min(viewLast, Math.max(viewFirst, position))}
-                description={`${position.toFixed(2)} seconds`}
-                onSeek={(next) => select(handle, next)}
-              />
-            </div>
-          );
-        })}
+      {handle("start")}
+      {replay && handle("end")}
+      <div className="scrub-rail">
+        <span
+          style={{
+            left: percent(range.start),
+            right: "calc(100% - " + percent(range.end) + ")",
+          }}
+        />
       </div>
-      <div className="shot-flag-playback">
+      <div className="scrub-tools">
+        <button type="button" onClick={onRefresh} disabled={refreshing}>
+          Refresh video
+        </button>
         <button
           type="button"
-          aria-label="−0.25 seconds"
-          onClick={() => select(active, value - flagNudgeSeconds)}
+          disabled={last - first <= fineSeconds && !zoomed}
+          onClick={() => setCenter(zoomed ? null : range[active])}
         >
-          −0.25 s
-        </button>
-        {last - first > 20 ? (
-          <button
-            type="button"
-            onClick={() => {
-              setCenter(value);
-              setFull(!full);
-            }}
-          >
-            {full ? "Fine scrub" : "Full clip"}
-          </button>
-        ) : (
-          <span />
-        )}
-        <button
-          type="button"
-          aria-label="+0.25 seconds"
-          onClick={() => select(active, value + flagNudgeSeconds)}
-        >
-          +0.25 s
+          {zoomed ? "Extended" : "Fine"}
         </button>
       </div>
-      <button type="button" onClick={onPlay} disabled={!canPlay}>
-        {playing ? "Pause preview" : "Preview selection"}
-      </button>
     </div>
   );
 }

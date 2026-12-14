@@ -17,7 +17,9 @@ export function useStudioShotFlagRelay(
     if (!available) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
     async function connect() {
+      const started = performance.now();
       try {
         const { serveShotFlagClips } =
           await import("@/lib/curlcoach/shot-flag-clip");
@@ -30,7 +32,9 @@ export function useStudioShotFlagRelay(
       } catch {
         // Shot Tracker reports unavailable video when a capture is requested.
       }
-      if (!controller.signal.aborted) timer = setTimeout(connect, 15_000);
+      if (performance.now() - started > 30000) delay = 1000;
+      if (!controller.signal.aborted) timer = setTimeout(connect, delay);
+      delay = Math.min(15000, delay * 2);
     }
     void connect();
     return () => {

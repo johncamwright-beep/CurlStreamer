@@ -256,3 +256,43 @@ it("keeps the game scoped and makes a catalog outage retryable", async () => {
   expect(result.status).toBe(503);
   expect((await result.json()).error).toContain("Reload shots");
 });
+
+it("saves the recording marker with the exact frame, falling back only for a pre-index database", async () => {
+  const output = { videoId: "ABCDEFGHIJK", gaps: [[1000, 2000]] };
+  const flagDetails = { kind: "miss", hasVideo: true, output };
+  const input = () =>
+    new Request("http://localhost/api/curlcoach/local-review", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        ...body,
+        shotId: null,
+        expectedRevision: 0,
+        review: { ...body.review, flagDetails },
+      }),
+    });
+  const attempts: unknown[] = [];
+  m.rpc.mockImplementation(async (name: string, args: unknown) => {
+    if (name === "list_team_hierarchy_games") return m.catalog();
+    attempts.push(args);
+    return attempts.length === 1
+      ? { error: { code: "23514", message: "standalone_flag_details_check" } }
+      : { error: null };
+  });
+  expect((await POST(input())).status).toBe(200);
+  expect(attempts).toEqual([
+    expect.objectContaining({
+      p_request: body.review.id,
+      p_selected: body.review.selectedAt,
+      p_flag: flagDetails,
+    }),
+    expect.objectContaining({
+      p_request: body.review.id,
+      p_selected: body.review.selectedAt,
+      p_flag: { kind: "miss", hasVideo: true },
+    }),
+  ]);
+});

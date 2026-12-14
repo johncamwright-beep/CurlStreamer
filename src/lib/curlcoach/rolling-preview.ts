@@ -1,5 +1,53 @@
+import {
+  outputIndex,
+  outputIndexSchema,
+  type OutputIndex,
+} from "./output-index";
+export const indexedPreviewProtocol = "obs-index-v1";
+
+// The legacy packet starts directly with JPEG SOI after the timestamp.
+// A negotiated envelope keeps the marker and picture together even when
+// the unordered data channel loses or reorders packets.
+export function unpackPreview(packet: ArrayBuffer) {
+  if (packet.byteLength < 12) return;
+  const view = new DataView(packet);
+  const length = view.getUint16(8);
+  if (length === 0xffd8) return { data: packet, output: undefined };
+  if (!length || length > 2048 || packet.byteLength < length + 14) return;
+  try {
+    const output = outputIndexSchema.parse(
+      JSON.parse(new TextDecoder().decode(new Uint8Array(packet, 10, length))),
+    );
+    const bytes = new Uint8Array(packet.byteLength - 2 - length);
+    bytes.set(new Uint8Array(packet, 0, 8));
+    bytes.set(new Uint8Array(packet, 10 + length), 8);
+    return { data: bytes.buffer, output };
+  } catch {
+    return;
+  }
+}
+export function packPreview(
+  at: number,
+  jpeg: ArrayBuffer,
+  output?: OutputIndex,
+) {
+  const marker = output
+    ? new TextEncoder().encode(JSON.stringify(output))
+    : undefined;
+  const offset = marker ? 10 + marker.length : 8;
+  const packet = new Uint8Array(offset + jpeg.byteLength);
+  const view = new DataView(packet.buffer);
+  view.setFloat64(0, at);
+  if (marker) {
+    view.setUint16(8, marker.length);
+    packet.set(marker, 10);
+  }
+  packet.set(new Uint8Array(jpeg), offset);
+  return packet.buffer;
+}
+
 /** One bounded, in-memory preview per visible chart. Times come from Studio's clock. */
-export type PreviewFrame = { at: number; jpeg: Blob };
+export type PreviewFrame = { at: number; jpeg: Blob; output?: OutputIndex };
 export type PreviewBuffer = ReturnType<typeof createPreviewBuffer>;
 export const previewFreshMs = 3500;
 const previewHistoryMs = 120_000;
@@ -22,8 +70,8 @@ export function streamProgramPictures(
   signal: AbortSignal,
 ) {
   const canvas = document.createElement("canvas");
-  canvas.width = 480;
-  canvas.height = 270;
+  canvas.width = 384;
+  canvas.height = 216;
   const context = canvas.getContext("2d", { alpha: false });
   let last = 0;
   let encoding = false;
@@ -37,7 +85,7 @@ export function streamProgramPictures(
       Date.now() - frame.at > 1000 ||
       encoding ||
       channel.readyState !== "open" ||
-      channel.bufferedAmount > maxFrameBytes
+      channel.bufferedAmount > 0
     )
       return;
     last = frame.at;
@@ -45,14 +93,22 @@ export function streamProgramPictures(
     try {
       context.drawImage(frame.image, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/jpeg", 0.65),
+        canvas.toBlob(resolve, "image/jpeg", 0.5),
       );
       if (!jpeg || jpeg.size > maxFrameBytes) return;
-      const bytes = new Uint8Array(8 + jpeg.size);
-      new DataView(bytes.buffer).setFloat64(0, frame.at);
-      bytes.set(new Uint8Array(await jpeg.arrayBuffer()), 8);
-      if (!signal.aborted && channel.readyState === "open")
-        channel.send(bytes.buffer);
+      const packet = packPreview(
+        frame.at,
+        await jpeg.arrayBuffer(),
+        channel.protocol === indexedPreviewProtocol
+          ? outputIndex(gameId)
+          : undefined,
+      );
+      if (
+        !signal.aborted &&
+        channel.readyState === "open" &&
+        Date.now() - frame.at < 500
+      )
+        channel.send(packet);
     } catch {
       /* The next decoded frame can replace one retired during encoding. */
     } finally {
@@ -70,11 +126,14 @@ export function createPreviewBuffer(
   let frames: PreviewFrame[] = [];
   let bytes = 0;
   let receivedAt = -Infinity;
+  let receivedWall = -Infinity;
   let decoded = false;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let accessError: Error | undefined;
   const changes = new EventTarget();
-  const ageMs = () => performance.now() - receivedAt;
+  // On iOS the monotonic clock can stop while Safari is suspended.
+  const ageMs = () =>
+    Math.max(performance.now() - receivedAt, Date.now() - receivedWall);
   const playable = () =>
     decoded && frames.length >= 2 && ageMs() < previewHistoryMs;
   function updateAge() {
@@ -105,6 +164,7 @@ export function createPreviewBuffer(
       return () => changes.removeEventListener("change", listener);
     },
     confirmDecoded: () => {
+      if (decoded) return;
       decoded = true;
       changes.dispatchEvent(new Event("change"));
     },
@@ -132,7 +192,7 @@ export function createPreviewBuffer(
           requestConnection?.();
       });
     },
-    append(data: ArrayBuffer) {
+    append(data: ArrayBuffer, output?: OutputIndex) {
       if (
         !(data instanceof ArrayBuffer) ||
         data.byteLength < 12 ||
@@ -155,8 +215,15 @@ export function createPreviewBuffer(
       }
       const last = frames.at(-1);
       if (last && at <= last.at) return false;
+      // Use differences, never assume the two devices agree on UTC. An
+      // increasing Studio timestamp can still be a queue of old pictures.
+      const lag =
+        last && ageMs() < 30000
+          ? Math.max(0, performance.now() - receivedAt - (at - last.at))
+          : 0;
+      if (lag > 1500) return false;
       const jpeg = new Blob([data.slice(8)], { type: "image/jpeg" });
-      frames.push({ at, jpeg });
+      frames.push({ at, jpeg, output });
       bytes += jpeg.size;
       while (
         frames.length > 1 &&
@@ -169,8 +236,9 @@ export function createPreviewBuffer(
         clearTimeout(expiry);
         expiry = undefined;
       }
-      receivedAt = performance.now();
-      expiry ??= setTimeout(updateAge, previewFreshMs);
+      receivedAt = performance.now() - lag;
+      receivedWall = Date.now() - lag;
+      expiry ??= setTimeout(updateAge, previewFreshMs - lag);
       accessError = undefined;
       changes.dispatchEvent(new Event("change"));
       return true;
